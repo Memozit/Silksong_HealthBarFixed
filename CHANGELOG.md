@@ -1,5 +1,13 @@
 # Changelog / 更新日志
 
+## Version 2.1.4
+
+- Show a single bar for Bell Eater, track all six Grand Mother Silk phases, and combine the lanterns and core of Father of the Flame. Leave combat and victory rules unchanged.
+- Retire normal bars on a direct full refill. Keep bars through temporary guard and flight states until timeout by default.
+- Add independent left/right enemy margins, boss timeout and regular boss range. Raise the default range to 40 units. Keep existing settings and offer a one-click damage color reset.
+- Reduce work with displays off and skip unchanged world positions. Batch external setting changes and restore the cursor while the panel is open.
+- 新增三场特殊 Boss 血量适配，改善回满血残留、格挡和飞行中血条消失的问题。保留旧配置，新增五项设置。详见 [中英双语说明](docs/2.1.4.md)。
+
 ## Version 2.1.3
 
 - Resolve missing boss names through in-game journal, Bay and title keys, including Sea of Sorrow encounters.

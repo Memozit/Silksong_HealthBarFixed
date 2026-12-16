@@ -7,7 +7,8 @@ namespace HealthbarPlugin
     public class ConfigGUI : MonoBehaviour
     {
         private bool showGUI;
-        private bool dirty;
+        private volatile bool dirty;
+        private float applyAt = float.PositiveInfinity;
         private void Changed(object sender, SettingChangedEventArgs args) => dirty = true;
         private Rect windowRect = new Rect(20, 20, 400, 600);
         private Vector2 scrollPosition = Vector2.zero;
@@ -79,6 +80,16 @@ namespace HealthbarPlugin
             {"healthbar_fill_margin_top_en", "Health Bar Fill Top Margin"},
             {"healthbar_fill_margin_bottom_cn", "血条填充物下边距"},
             {"healthbar_fill_margin_bottom_en", "Health Bar Fill Bottom Margin"},
+            {"enemy_left_cn", "普通血条填充左边距"},
+            {"enemy_left_en", "Enemy fill left margin"},
+            {"enemy_right_cn", "普通血条填充右边距"},
+            {"enemy_right_en", "Enemy fill right margin"},
+            {"keep_guard_cn", "格挡、起飞时保留血条至超时"},
+            {"keep_guard_en", "Keep bars while guarding or flying until timeout"},
+            {"boss_delay_cn", "BOSS 隐藏延迟（0 跟随普通血条）"},
+            {"boss_delay_en", "Boss delay (0 uses normal delay)"},
+            {"boss_range_cn", "BOSS 显示距离"},
+            {"boss_range_en", "Boss display range"},
 
             {"boss_max_hp_cn", "跟踪血量上限"},
             {"boss_max_hp_en", "Maximum tracked health"},
@@ -173,9 +184,27 @@ namespace HealthbarPlugin
             return texts.TryGetValue(key + (isEnglish ? "_en" : "_cn"), out string value) ? value : key;
         }
 
+        private void OnEnable()
+        {
+            if (Plugin.Instance != null) Plugin.Instance.Config.SettingChanged += Changed;
+        }
+
         private void Update()
         {
             if (Input.GetKeyDown(Plugin.ConfigGUI_Hotkey.Value)) SetOpen(!showGUI);
+            // External configuration windows can change many settings in one drag.
+            // Batch changes on the main thread, never rebuild the HUD on each event.
+            if (showGUI || !Plugin.Ready) return;
+            if (dirty)
+            {
+                dirty = false;
+                applyAt = Time.unscaledTime + 0.35f;
+            }
+            if (Time.unscaledTime >= applyAt) SaveAndApply();
+        }
+
+        private void LateUpdate()
+        {
             if (!showGUI) return;
             if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
             if (!Cursor.visible) Cursor.visible = true;
@@ -187,7 +216,7 @@ namespace HealthbarPlugin
             showGUI = open;
             if (open)
             {
-                Plugin.Instance.Config.SettingChanged += Changed;
+                if (!float.IsPositiveInfinity(applyAt)) dirty = true;
                 previousCursorLockMode = Cursor.lockState;
                 previousCursorVisible = Cursor.visible;
                 Cursor.lockState = CursorLockMode.None;
@@ -199,13 +228,16 @@ namespace HealthbarPlugin
                 Cursor.visible = previousCursorVisible;
                 if (Plugin.Instance != null)
                 {
-                    Plugin.Instance.Config.SettingChanged -= Changed;
                     if (dirty && Plugin.Ready) SaveAndApply();
                 }
             }
         }
 
-        private void OnDisable() => SetOpen(false);
+        private void OnDisable()
+        {
+            if (Plugin.Instance != null) Plugin.Instance.Config.SettingChanged -= Changed;
+            SetOpen(false);
+        }
 
         private void OnGUI()
         {
@@ -270,7 +302,11 @@ namespace HealthbarPlugin
             Plugin.DamageTextFontSize.Value = Slider(Plugin.DamageTextFontSize);
 
             GUILayout.Label(GetText("damage_text_color"));
+            GUILayout.BeginHorizontal();
             Plugin.DamageTextColor.Value = GUILayout.TextField(Plugin.DamageTextColor.Value);
+            if (GUILayout.Button(isEnglish ? "Default red" : "恢复默认红色", GUILayout.ExpandWidth(false)))
+                Plugin.DamageTextColor.Value = (string)Plugin.DamageTextColor.DefaultValue;
+            GUILayout.EndHorizontal();
 
             GUILayout.Space(10);
             GUILayout.Label(GetText("healthbar_settings"), GUI.skin.box);
@@ -311,6 +347,11 @@ namespace HealthbarPlugin
 
             GUILayout.Label($"{GetText("healthbar_fill_margin_bottom")}: {Plugin.HealthBarFillMarginBottom.Value:F1}");
             Plugin.HealthBarFillMarginBottom.Value = Slider(Plugin.HealthBarFillMarginBottom);
+            GUILayout.Label($"{GetText("enemy_left")}: {Plugin.HealthBarFillMarginLeft.Value:F1}");
+            Plugin.HealthBarFillMarginLeft.Value = Slider(Plugin.HealthBarFillMarginLeft);
+            GUILayout.Label($"{GetText("enemy_right")}: {Plugin.HealthBarFillMarginRight.Value:F1}");
+            Plugin.HealthBarFillMarginRight.Value = Slider(Plugin.HealthBarFillMarginRight);
+            Plugin.KeepGuardingEnemies.Value = GUILayout.Toggle(Plugin.KeepGuardingEnemies.Value, GetText("keep_guard"));
 
             // 敌人血条形状选择
             GUILayout.Label(GetText("healthbar_shape"));
@@ -332,6 +373,10 @@ namespace HealthbarPlugin
             GUILayout.Space(10);
             GUILayout.Label(GetText("boss_settings"), GUI.skin.box);
 
+            GUILayout.Label($"{GetText("boss_delay")}: {Plugin.BossHideDelay.Value:F1}s");
+            Plugin.BossHideDelay.Value = Slider(Plugin.BossHideDelay);
+            GUILayout.Label($"{GetText("boss_range")}: {Plugin.BossRange.Value:F0}");
+            Plugin.BossRange.Value = Slider(Plugin.BossRange);
             GUILayout.Label($"{GetText("boss_health_threshold")}: {Plugin.BossHealthThreshold.Value}");
             Plugin.BossHealthThreshold.Value = Slider(Plugin.BossHealthThreshold);
             GUILayout.Label($"{GetText("boss_max_hp")}: {Plugin.BossMaxHealth.Value:F0}");
@@ -478,6 +523,7 @@ namespace HealthbarPlugin
 
         private void SaveAndApply()
         {
+            applyAt = float.PositiveInfinity;
             Plugin.Instance.NormalizeValues();
             Plugin.Instance.SaveSettings();
             dirty = false;

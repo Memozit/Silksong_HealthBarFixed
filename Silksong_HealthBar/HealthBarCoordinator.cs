@@ -16,6 +16,8 @@ namespace HealthbarPlugin
             internal HealthManager Owner;
             internal Collider2D Collider;
             internal HealthBarView View;
+            internal EncounterBars Encounter;
+            internal int Hp => Encounter == null ? Owner.hp : Encounter.DamageHp(Owner);
             internal int Max, Last, Index = -1;
             internal int FinalHp;
             internal readonly int SceneGeneration = generation;
@@ -35,7 +37,7 @@ namespace HealthbarPlugin
             internal Hit(Life life, bool hero)
             {
                 Life = life;
-                Before = life.Owner.hp;
+                Before = life.Hp;
                 Previous = life.Accounted;
                 Hero = hero;
                 Position = hero && Plugin.ShowDamageText.Value ? life.Owner.transform.position : default;
@@ -49,19 +51,45 @@ namespace HealthbarPlugin
         private static int errors;
         internal static bool HasWork => Active.Count != 0;
 
+        internal static int InitialMaximum(HealthManager owner) =>
+            InitialHp?.GetValue(owner) is int initial ? Math.Max(initial, owner.hp) : owner.hp;
+
+        internal static float Delay(bool boss) =>
+            boss && Plugin.BossHideDelay.Value > 0f ? Math.Max(0.1f, Plugin.BossHideDelay.Value) : Plugin.HealthBarHideDelay.Value;
+
         private static bool Alive(HealthManager owner) =>
             owner != null && !owner.isDead && owner.hp > 0 && owner.isActiveAndEnabled;
 
         internal static Hit Begin(HealthManager owner, bool hero)
         {
-            if (!Plugin.Ready || !Alive(owner)) return default;
-            if (!lives.TryGetValue(owner, out var life))
+            if (!Plugin.Ready || owner == null || owner.isDead || !owner.isActiveAndEnabled) return default;
+            try { return Capture(owner, hero); }
+            catch (Exception error)
+            {
+                End(owner);
+                Report(error);
+                return default;
+            }
+        }
+
+        private static Hit Capture(HealthManager owner, bool hero)
+        {
+            if (!Plugin.ShowDamageText.Value && !Plugin.ShowEnemyHealthBar.Value && !Plugin.ShowBossHealthBar.Value)
+                return default;
+            var special = EncounterBars.For(owner);
+            if (owner.hp <= 0 && special == null) return default;
+            if (lives.TryGetValue(owner, out var life) && life.Encounter != special)
+            {
+                End(owner);
+                life = null;
+            }
+            if (life == null)
             {
                 if (!hero || owner.hp > Plugin.BossMaxHealth.Value) return default;
-                int max = owner.hp;
-                if (InitialHp?.GetValue(owner) is int initial) max = Math.Max(max, initial);
-                if (max > Plugin.BossMaxHealth.Value) return default;
-                life = new Life { Owner = owner, Max = max, Collider = owner.GetComponent<Collider2D>() };
+                int max = InitialMaximum(owner);
+                if (special == null && (max <= 0 || max > Plugin.BossMaxHealth.Value)) return default;
+                life = new Life { Owner = owner, Max = max, Encounter = special,
+                    Collider = special == null ? owner.GetComponent<Collider2D>() : null };
                 lives.Add(owner, life);
             }
             return new Hit(life, hero);
@@ -77,7 +105,7 @@ namespace HealthbarPlugin
                 if (owner == null) { End(owner); return; }
                 // For nested hits, subtract changes already handled by inner postfixes.
                 // Unattributed calls participate in accounting but never start UI.
-                int hp = life.Ended ? life.FinalHp : owner.hp;
+                int hp = life.Ended ? life.FinalHp : life.Hp;
                 long damage = (long)hit.Before - hp - (life.Accounted - hit.Previous);
                 life.Accounted += damage;
                 bool notify = damage > 0 && hit.Hero;
@@ -88,11 +116,15 @@ namespace HealthbarPlugin
                         DamageTextManager.Instance.ShowDamageText(hit.Position, (int)Math.Min(int.MaxValue, damage));
                 }
                 if (life.Ended) return;
+                if (life.Encounter != null)
+                {
+                    if (notify) life.Encounter.Hit();
+                    return;
+                }
                 if (!Alive(owner)) { End(owner); return; }
                 life.Max = Math.Max(life.Max, Math.Max(hit.Before, hp));
                 if (life.Max > Plugin.BossMaxHealth.Value) { End(owner); return; }
-                if (!notify || (!Plugin.ShowEnemyHealthBar.Value && !Plugin.ShowBossHealthBar.Value
-                    && !Plugin.ShowDamageText.Value)) return;
+                if (!notify || (!Plugin.ShowEnemyHealthBar.Value && !Plugin.ShowBossHealthBar.Value)) return;
 
                 life.LastHit = Time.unscaledTime;
                 if (life.Index < 0)
@@ -118,16 +150,27 @@ namespace HealthbarPlugin
         private static void Fail(Life life, Exception error)
         {
             End(life.Owner);
+            Report(error);
+        }
+
+        private static void Report(Exception error)
+        {
             if (errors++ < 3) Plugin.logger?.LogError($"血条显示出错，已移除该目标。{error}");
         }
 
         internal static void End(HealthManager owner)
         {
             if (ReferenceEquals(owner, null) || !lives.TryGetValue(owner, out var life)) return;
-            life.FinalHp = owner.hp;
             life.Ended = true;
             lives.Remove(owner);
-            Deactivate(life);
+            try
+            {
+                life.FinalHp = owner == null ? 0 : life.Hp;
+                life.Encounter?.Stop();
+            }
+            catch (Exception error) { Report(error); }
+            try { Deactivate(life); }
+            catch (Exception error) { Report(error); }
         }
 
         private static void Deactivate(Life life)
@@ -159,9 +202,17 @@ namespace HealthbarPlugin
                 try
                 {
                     if (!Alive(life.Owner)) { End(life.Owner); continue; }
+                    // A carried corpse can be reset in place without a death callback.
+                    // Only retire ordinary bars that we actually saw below their max.
+                    if (life.Max <= Plugin.BossHealthThreshold.Value && life.Last > 0
+                        && life.Last < life.Max && life.Owner.hp == life.Max)
+                    {
+                        End(life.Owner);
+                        continue;
+                    }
                     life.Max = Math.Max(life.Max, life.Owner.hp);
                     if (life.Max > Plugin.BossMaxHealth.Value) { End(life.Owner); continue; }
-                    if (now - life.LastHit >= Plugin.HealthBarHideDelay.Value)
+                    if (now - life.LastHit >= Delay(life.Max > Plugin.BossHealthThreshold.Value))
                     {
                         Deactivate(life);
                         continue;
@@ -179,10 +230,10 @@ namespace HealthbarPlugin
             if (life.View != null && (life.View.BossStyle != boss || !life.View.HasUi))
                 Release(life);
             var position = owner.transform.position;
-            float range = boss ? 20f : 50f;
+            float range = boss ? Plugin.BossRange.Value : 50f;
             if (!(boss ? Plugin.ShowBossHealthBar.Value : Plugin.ShowEnemyHealthBar.Value)
                 || (hero.HasValue && ((Vector2)(position - hero.Value)).sqrMagnitude > range * range)
-                || (!boss && life.Collider != null && !life.Collider.enabled))
+                || (!boss && !Plugin.KeepGuardingEnemies.Value && life.Collider != null && !life.Collider.enabled))
             {
                 if (life.View != null) life.View.HideImmediately();
                 return;
@@ -201,6 +252,7 @@ namespace HealthbarPlugin
 
         internal static void RefreshAllViews()
         {
+            EncounterBars.Refresh();
             foreach (var life in Active) Release(life);
             RoundedSpriteCache.Dispose();
             var hero = HeroController.UnsafeInstance;

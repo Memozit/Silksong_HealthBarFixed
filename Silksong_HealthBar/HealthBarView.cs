@@ -8,11 +8,14 @@ namespace HealthbarPlugin
     public abstract class HealthBarView : MonoBehaviour
     {
         private HealthManager healthManager;
+        private string encounterName;
+        private int encounterHp;
         private int maximumHealth;
         private LanguageCode displayedLanguage;
         private int nameRetries;
         private float nextNameCheck;
         private float worldOffsetY = 1.5f;
+        private Vector3? lastWorldPosition;
         private Color numberColor;
         private int formattedMax;
         private string maxSuffix;
@@ -79,12 +82,12 @@ namespace HealthbarPlugin
 
         public void RefreshValues()
         {
-            if (healthManager == null || fillImage == null)
+            if ((healthManager == null && encounterName == null) || fillImage == null)
             {
                 return;
             }
 
-            int current = healthManager.hp;
+            int current = encounterName == null ? healthManager.hp : encounterHp;
             if (current > maximumHealth && current <= Plugin.BossMaxHealth.Value)
             {
                 maximumHealth = current;
@@ -109,6 +112,19 @@ namespace HealthbarPlugin
             {
                 HideImmediately();
             }
+        }
+
+        // Some bosses have more than one HP source, and one has no HealthManager.
+        // The view stays on the plugin's own root, separate from all fight objects.
+        internal void ShowEncounter(string name, int current, int max)
+        {
+            bool changed = !HasUi || encounterHp != current || maximumHealth != max;
+            encounterName = name;
+            encounterHp = current;
+            maximumHealth = max;
+            EnsureUi();
+            if (changed) RefreshValues();
+            Show(default);
         }
 
         public void HideImmediately()
@@ -136,7 +152,13 @@ namespace HealthbarPlugin
         {
             if (retired || uiRoot == null) return;
             if (!IsBossStyle)
-                uiRoot.transform.position = position + Vector3.up * worldOffsetY;
+            {
+                if (!lastWorldPosition.HasValue || !lastWorldPosition.Value.Equals(position))
+                {
+                    uiRoot.transform.position = position + Vector3.up * worldOffsetY;
+                    lastWorldPosition = position;
+                }
+            }
             else if (nameText != null)
             {
                 if (displayedLanguage != GameLanguage.CurrentLanguage()) RefreshName(true);
@@ -164,7 +186,7 @@ namespace HealthbarPlugin
 
         private void EnsureUi()
         {
-            if (retired || uiRoot != null || healthManager == null)
+            if (retired || uiRoot != null || (healthManager == null && encounterName == null))
             {
                 return;
             }
@@ -248,8 +270,8 @@ namespace HealthbarPlugin
 
             float top = boss ? Plugin.BossHealthBarFillMarginTop.Value : Plugin.HealthBarFillMarginTop.Value;
             float bottom = boss ? Plugin.BossHealthBarFillMarginBottom.Value : Plugin.HealthBarFillMarginBottom.Value;
-            float left = boss ? Plugin.BossHealthBarFillMarginLeft.Value : 0f;
-            float right = boss ? Plugin.BossHealthBarFillMarginRight.Value : 0f;
+            float left = boss ? Plugin.BossHealthBarFillMarginLeft.Value : Plugin.HealthBarFillMarginLeft.Value;
+            float right = boss ? Plugin.BossHealthBarFillMarginRight.Value : Plugin.HealthBarFillMarginRight.Value;
             FitMargins(ref left, ref right, panelRect.sizeDelta.x);
             FitMargins(ref top, ref bottom, panelRect.sizeDelta.y);
             Stretch(fillRect, left, right, top, bottom);
@@ -324,7 +346,14 @@ namespace HealthbarPlugin
             displayedLanguage = GameLanguage.CurrentLanguage();
             if (reset) nameRetries = 2;
             else --nameRetries;
-            nameText.text = BossNames.Resolve(healthManager, out bool pending);
+            bool pending;
+            if (encounterName != null)
+            {
+                string translated = BossNames.FromObjectName(encounterName, "");
+                pending = translated == null;
+                nameText.text = translated ?? BossNames.Fallback(displayedLanguage);
+            }
+            else nameText.text = BossNames.Resolve(healthManager, out pending);
             if (!pending) nameRetries = 0;
             else if (nameRetries > 0) nextNameCheck = Time.unscaledTime + (nameRetries == 2 ? 0.15f : 0.45f);
             else BossNames.ReportMissing(healthManager);
@@ -370,6 +399,7 @@ namespace HealthbarPlugin
             }
 
             uiRoot = null;
+            lastWorldPosition = null;
             panelRect = null;
             backgroundImage = null;
             fillImage = null;
@@ -396,8 +426,12 @@ namespace HealthbarPlugin
 
         internal static Color ParseColor(string value, Color fallback)
         {
-            Color parsed;
-            return !string.IsNullOrEmpty(value) && ColorUtility.TryParseHtmlString(value, out parsed) ? parsed : fallback;
+            if (string.IsNullOrWhiteSpace(value)) return fallback;
+            value = value.Trim();
+            if (value[0] != '#' && (value.Length == 6 || value.Length == 8) &&
+                uint.TryParse(value, System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out _)) value = "#" + value;
+            return ColorUtility.TryParseHtmlString(value, out var parsed) ? parsed : fallback;
         }
     }
 

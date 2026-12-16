@@ -14,7 +14,7 @@ namespace HealthbarPlugin
     {
         public const string PluginGuid = "com.Xiaohai.HealthbarAndDamageShow";
         public const string PluginName = "Healthbar&DamageShow";
-        public const string PluginVersion = "2.1.3";
+        public const string PluginVersion = "2.1.4";
 
         internal const float EnemyFillMarginMaximum = 40f;
         internal const float BossFillMarginMaximum = 80f;
@@ -50,6 +50,11 @@ namespace HealthbarPlugin
         public static ConfigEntry<bool> HealthBarNumbersAutoWhiteOnLowHealth;
         public static ConfigEntry<float> HealthBarFillMarginTop;
         public static ConfigEntry<float> HealthBarFillMarginBottom;
+        public static ConfigEntry<float> HealthBarFillMarginLeft;
+        public static ConfigEntry<float> HealthBarFillMarginRight;
+        public static ConfigEntry<float> BossHideDelay;
+        public static ConfigEntry<float> BossRange;
+        public static ConfigEntry<bool> KeepGuardingEnemies;
 
         public static ConfigEntry<int> BossHealthThreshold;
         public static ConfigEntry<string> BossHealthBarFillColor;
@@ -134,6 +139,7 @@ namespace HealthbarPlugin
             if (runtimeRoot == null) return;
             runtimeRoot.SetActive(true);
             Ready = true;
+            EncounterBars.Enter(SceneManager.GetActiveScene(), runtimeRoot);
         }
 
         private void OnDisable()
@@ -145,16 +151,20 @@ namespace HealthbarPlugin
 
         private void LateUpdate()
         {
-            if (!Ready || !HealthBarCoordinator.HasWork) return;
+            if (!Ready) return;
+            EncounterBars.Tick(Time.unscaledTime);
+            if (!HealthBarCoordinator.HasWork) return;
             var hero = HeroController.UnsafeInstance;
             HealthBarCoordinator.Tick(hero == null ? (Vector3?)null : hero.transform.position, Time.unscaledTime);
         }
 
         private void OnSceneChanged(Scene from, Scene to)
         {
+            EncounterBars.Clear();
             BossNames.ClearReports();
             HealthBarCoordinator.RemoveAllViews();
             if (DamageTextManager.Instance != null) DamageTextManager.Instance.ClearAllDamageTexts();
+            if (Ready) EncounterBars.Enter(to, runtimeRoot);
         }
 
         private void OnDestroy()
@@ -171,6 +181,7 @@ namespace HealthbarPlugin
             try { harmony?.UnpatchSelf(); }
             catch (Exception error) { Logger.LogWarning(error); }
             harmony = null;
+            EncounterBars.Clear();
             HealthBarCoordinator.RemoveAllViews();
             CustomTextureManager.Dispose();
             RoundedSpriteCache.Dispose();
@@ -217,6 +228,11 @@ namespace HealthbarPlugin
             HealthBarNumbersAutoWhiteOnLowHealth = Config.Bind("HealthBar", "NumbersAutoWhiteOnLowHealth", true, "低血量时使用白字 / Use white text at low health");
             HealthBarFillMarginTop = BindRange("HealthBar", "FillMarginTop", 2f, 0f, EnemyFillMarginMaximum, "填充上边距 / Fill top margin");
             HealthBarFillMarginBottom = BindRange("HealthBar", "FillMarginBottom", 2f, 0f, EnemyFillMarginMaximum, "填充下边距 / Fill bottom margin");
+            HealthBarFillMarginLeft = BindRange("HealthBar", "FillMarginLeft", 0f, 0f, EnemyFillMarginMaximum, "填充左边距 / Fill left margin");
+            HealthBarFillMarginRight = BindRange("HealthBar", "FillMarginRight", 0f, 0f, EnemyFillMarginMaximum, "填充右边距 / Fill right margin");
+            KeepGuardingEnemies = Config.Bind("HealthBar", "KeepWhileGuarding", true, "受击后短暂保留格挡或飞行中的血条 / Keep bars during temporary collider changes until timeout");
+            BossHideDelay = BindRange("BossHealthBar", "HideDelay", 0f, 0f, 60f, "0 跟随普通血条 / Seconds after last hit, 0 uses normal delay");
+            BossRange = BindRange("BossHealthBar", "DisplayRange", 40f, 5f, 100f, "普通 BOSS 血条显示距离 / Standard boss bar range");
             HealthBarShape = BindRange("HealthBar", "Shape", 1, 1, 2, "形状：1=矩形，2=圆角 / 1=rectangle, 2=rounded");
             HealthBarCornerRadius = BindRange("HealthBar", "CornerRadius", 30, 0, 128, "普通血条圆角半径 / Enemy bar corner radius");
 

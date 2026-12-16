@@ -1,7 +1,7 @@
 {
   "name": "ShowDamage_HealthBar",
   "description": "Displays enemy health bars and actual player damage numbers, with boss bars and configurable custom textures.",
-  "version_number": "2.1.3",
+  "version_number": "2.1.4",
   "dependencies": [
     "silksong_modding-BepInExPack_Silksong-1.0.3"
   ],

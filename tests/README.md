@@ -4,7 +4,7 @@
 
 ## 无需游戏的检查
 
-在仓库根目录运行 `pwsh -NoProfile -File ./scripts/verify-repository.ps1`。GitHub Actions 也会在推送和 PR 时执行。脚本将正式的 `HealthBarCoordinator.cs` 和测试替身 `CoordinatorChecks.cs` 一起编译，用两组社区反馈场景检查血条回收与伤害数字。测试替身只记录界面调用。它们不参与正式构建，也不验证 Unity 的画面渲染。
+在仓库根目录运行 `pwsh -NoProfile -File ./scripts/verify-repository.ps1`。GitHub Actions 也会在推送和 PR 时执行。脚本将正式的 `HealthBarCoordinator.cs` 和测试替身 `CoordinatorChecks.cs` 一起编译，检查血条回收、重新命中、仅显示数字及全部关闭。测试替身只记录界面调用。它们不参与正式构建，也不验证 Unity 的画面渲染。
 
 ## 游戏副本复跑
 
@@ -35,10 +35,15 @@ Get-Content "$r\healthbar-checks.txt"
 
 ## 社区反馈回归
 
+- 2.1.4 在菜单创建独立对象和禁用的 PlayMaker 状态机，用已知阶段和血量模拟噬钟者、丝之母和炽焰之父，检查合并、负值、重试、脚本结束、延迟绑定和清理。另加第二组 Harmony 观察回调，核对单次扣血。该检查没有加载 Architect 或 Configuration Manager，也未模拟下劈移动。
+- 正常测试命令附加 `-healthbar-settings-only` 时，只在菜单核实启动版本并退出。可在独立副本中放一份旧配置，按分组和键对照测试前后的值。不要附加其他版本开关。
+- 在测试副本换用 2.1.3 正式 DLL，并给同一测试插件附加 `-healthbar-213`，可跑共同的名称和性能项目。对照完成后恢复新版 DLL 和干净配置，移除该开关再运行完整测试。
 - [PR #4](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/pull/4) 和 [Issue #3](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/issues/3) 的用例先显示 199/200 的 BOSS 血条，再直接将 HP 设为 −7，保持死亡标志为假。下一次显示更新后检查血条和标签都已消失。
 - [PR #7](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/pull/7) 的用例同时关闭普通和 BOSS 血条，开启伤害数字，验证两种目标都能单独显示伤害。
 
 ## 计时与边界
+
+2.1.4 的对照项目增加了全部关闭时的 2000 次命中，以及 64 个静止目标、200 次显示更新的耗时。两项各取七轮中位数。随后移动全部对象检查跟随，推进时间检查整组回收。此项不包含实际地图加载、怪物逻辑和 GPU 渲染。
 
 在 Menu_Title 场景内为合成目标创建真实 HealthManager 和 Collider2D。对同一目标发送游戏 Hit 调用，先关闭飘字，后开启。每种模式预热 200 击，再测 7 轮，每轮 2000 击。包含游戏扣血和即时 UI 操作，不包含跨帧渲染。记录全部样本和中位数。Unity 在本机的线程分配计数稳定为 0，不能用于推算 GC 或分配量。
 

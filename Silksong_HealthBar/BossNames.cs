@@ -169,9 +169,12 @@ namespace HealthbarPlugin
             pending = true;
             string cleaned = Clean(raw);
             if (Usable(cleaned, language)) return cleaned;
-            return language == LanguageCode.ZH_TW || language == LanguageCode.ZH_HK ? "強敵" :
-                IsChinese(language) ? "强敌" : "Boss";
+            return Fallback(language);
         }
+
+        internal static string Fallback(LanguageCode language) =>
+            language == LanguageCode.ZH_TW || language == LanguageCode.ZH_HK ? "強敵" :
+            IsChinese(language) ? "强敌" : "Boss";
 
         internal static void ReportMissing(HealthManager owner)
         {

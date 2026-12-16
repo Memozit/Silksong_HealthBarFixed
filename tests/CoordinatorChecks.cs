@@ -31,6 +31,20 @@ public static class CoordinatorChecks
         Require(enemy.gameObject.View == null && secondBoss.gameObject.View == null &&
             numbers.Count == 2 && numbers[0] == 3 && numbers[1] == 9,
             "PR #7: damage numbers for both targets with both types of bars off");
+        Require(!Bars.HasWork, "Popup-only mode does not register bar updates");
+        Plugin.ShowDamageText.Value = false;
+        Hit(enemy, 1);
+        Require(!Bars.HasWork && numbers.Count == 2 && enemy.hp == 16, "All displays disabled");
+        Plugin.ShowEnemyHealthBar.Value = true;
+        var carried = new HealthManager { hp = 25 };
+        Hit(carried, 3);
+        var oldBar = carried.gameObject.View;
+        carried.hp = 25;
+        Bars.Tick(null, 0);
+        Require(!Bars.HasWork && oldBar.Retired, "Direct full refill retires the old enemy bar");
+        Hit(carried, 2);
+        Require(Bars.HasWork && carried.gameObject.View != oldBar && carried.hp == 23,
+            "A reused target can acquire a fresh bar");
         Bars.RemoveAllViews();
     }
 
@@ -106,9 +120,20 @@ namespace HealthbarPlugin
         public static Option<int> BossHealthThreshold = new Option<int>(105);
         public static Option<int> BossMaxHealth = new Option<int>(3000);
         public static Option<float> HealthBarHideDelay = new Option<float>(1.5f);
+        public static Option<float> BossHideDelay = new Option<float>(0f);
+        public static Option<float> BossRange = new Option<float>(40f);
+        public static Option<bool> KeepGuardingEnemies = new Option<bool>(true);
         public static Log logger => new Log();
     }
     class Log { public void LogError(string error) => throw new Exception(error); }
+    class EncounterBars
+    {
+        public static EncounterBars For(HealthManager owner) => null;
+        public static void Refresh() { }
+        public int DamageHp(HealthManager owner) => owner.hp;
+        public void Hit() { }
+        public void Stop() { }
+    }
     class DamageTextManager
     {
         public static DamageTextManager Instance { get; } = new DamageTextManager();

@@ -6,26 +6,24 @@
 
 English: Displays enemy and boss health bars plus damage numbers caused by the player. Press `Home` to open the in-game configuration panel.
 
-[下载 / Download](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/releases/latest) · [2.1.3 双语更新说明 / Release notes](docs/2.1.3.md) · [反馈 / Report a bug](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/issues/new?template=bug_report.md)
+[下载 / Download](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/releases/latest) · [2.1.4 双语更新说明 / Release notes](docs/2.1.4.md) · [反馈 / Report a bug](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/issues/new?template=bug_report.md)
 
 首次安装请先装 BepInEx 5，将文件名以 `Manual.zip` 结尾的压缩包解压到游戏根目录。升级时退出游戏，只替换原来的 DLL，即可保留自定义贴图和配置。
 
 Install BepInEx 5, then extract the archive ending in `Manual.zip` into the game folder. To upgrade, close the game and replace the existing DLL. This preserves custom textures and settings.
 
-## 2.1.3 升级说明
+## 2.1.4 升级说明
 
-修复《悲恸之海》和本篇部分 BOSS 显示内部英文对象名的问题。优先使用图鉴，再按对象名和场景匹配游戏当前语言的翻译。简中和繁中使用各自的游戏文本。若条目缺失，会短暂重试，中文环境先显示“强敌”或“強敵”。仍无法匹配时，在 `BepInEx/LogOutput.log` 搜索 `[BossName]` 可找到场景与内部名，方便反馈。
+噬钟者合并头尾血量，丝之母按阶段合计，炽焰之父显示四盏灯和核心。三场战斗都使用游戏里的数据，不改伤害和胜负判定。特殊血条按所在房间显示，仍受 Boss 开关、血量上限和计时控制。灯笼和核心缺少可靠的伤害归属，只显示血量变化。
 
-沿用 2.1.2 的血条生命周期、飘字、贴图和全部 44 项配置。
+保留 2.1.3 的 44 项配置和本篇、《悲恸之海》的名称适配，新增 5 项。关闭游戏后只替换原有 DLL，保留个人贴图和配置，确保 plugins 中只有一个副本。按 `Home` 保存或关闭设置面板即可应用改动。旧配置里飘字太暗时可点“恢复默认红色”。遇到未识别的名称，可在 `BepInEx/LogOutput.log` 搜索 `[BossName]`。
 
-从 2.1.0、2.1.1 或 2.1.2 升级时，退出游戏，在原安装目录替换同名 DLL，确保 plugins 内只保留一份。保留现有配置和个性化 PNG。默认按 `Home`，点击保存或关闭面板即可应用修改。旧的自定义颜色优先于默认值。
-
-普通攻击、带玩家标识的额外伤害和持续伤害可以激活血条。无归属的额外扣血只同步已显示的生命值。角色死亡、回收、重置或切换活动场景时立即隐藏旧血条。致死一击的飘字按独立时长结束。普通和 BOSS 血条沿用 2.1.1 的隐藏延时，默认 1.5 秒。存在玩家坐标时，普通血条、BOSS 血条和新飘字的距离上限分别为 50、20 和 35 个游戏单位。BOSS 样式按记录到的最大血量判定。
+普通血条默认在最后一击后 1.5 秒收起。Boss 隐藏时间填 0 会沿用普通血条设置。普通敌人、常规 Boss 和新飘字的默认显示距离分别为 50、40、35 个游戏单位。致死一击的飘字仍按独立时间淡出。
 
 ## 功能
 
 - 普通敌人采用跟随目标的世界空间血条，BOSS 采用屏幕固定血条；多个 BOSS 自动排列。
-- 只在玩家实际造成伤害后创建和显示 UI，不扫描场景，也不会为所有 `HealthManager` 预创建 Canvas。
+- 常规血条由玩家有效伤害触发，按需创建。三间特殊 Boss 房在进入时查找指定对象，最多重试两次。
 - 正确支持 `HealthManager.SendDamageTo` 的伤害重定向。
 - 血条、BOSS 血条和伤害数字可独立关闭；配置保存后立即清理或重建已有 UI。
 - 伤害数字使用上限为 32 的对象池，避免每次命中创建 Canvas 和协程。
@@ -63,7 +61,7 @@ Hollow Knight Silksong/
 
 ## 从源码构建
 
-仓库不包含游戏程序集、反编译源码或 BepInEx 二进制文件。构建时需要本地合法安装的游戏和 BepInEx 5。
+仓库不包含游戏程序集、反编译源码或 BepInEx 二进制文件。构建需要本地游戏的 Managed 目录（含 PlayMaker.dll）和 BepInEx 5。
 
 ```powershell
 Copy-Item Directory.Build.props.example Directory.Build.props
@@ -81,11 +79,11 @@ dotnet build .\Silksong_HealthBar.sln -c Release `
 
 输出位于 `Silksong_HealthBar/bin/Release/netstandard2.1/Silksong_HealthBar.dll`。
 
-在仓库根目录用 PowerShell 7 运行 `pwsh -File ./scripts/verify-repository.ps1` 可执行无需游戏的回归检查。编译成功后运行 `pwsh -File ./scripts/package.ps1`，手动安装包和 Thunderstore 格式的压缩包会生成到 `artifacts/2.1.3/`。再次打包时请用 `-Destination` 指定新的输出目录。游戏内测试步骤见 [tests/README.md](tests/README.md)。
+在仓库根目录用 PowerShell 7 运行 `pwsh -File ./scripts/verify-repository.ps1` 可执行无需游戏的回归检查。编译成功后运行 `pwsh -File ./scripts/package.ps1`，手动安装包和 Thunderstore 格式的压缩包会生成到 `artifacts/2.1.4/`。再次打包时请用 `-Destination` 指定新的输出目录。游戏内测试步骤见 [tests/README.md](tests/README.md)。
 
 ## 当前版本兼容性
 
-`v2.1.3` 在 Windows 游戏 1.1.33404 与 BepInEx 5.4.23.4 上编译并测试。启动前检查基础 API，补丁安装失败时清理已挂接的回调。主要依赖如下。
+`v2.1.4` 在 Windows 游戏 1.1.33404 与 BepInEx 5.4.23.4 上编译，完成启动、菜单内组件和模拟战斗检查。特殊房间仍需实战复测。启动前检查基础 API，补丁安装失败时清理已挂接的回调。主要依赖如下。
 
 - `HealthManager.TakeDamage(HitInstance)`
 - `HealthManager.SendDamageTo`
@@ -103,6 +101,10 @@ dotnet build .\Silksong_HealthBar.sln -c Release `
 | Display | `ShowDamageText` | `true` | 伤害数字 |
 | Display | `ConfigGUI_Hotkey` | `Home` | 游戏内设置热键 |
 | HealthBar | `HideDelay` | `1.5` | 命中后自动隐藏延迟 |
+| HealthBar | `FillMarginLeft` / `FillMarginRight` | `0` / `0` | 普通血条左右填充边距 |
+| HealthBar | `KeepWhileGuarding` | `true` | 碰撞体暂时关闭时保留血条至超时 |
+| BossHealthBar | `HideDelay` | `0` | 0 跟随普通血条，可单独调整至 60 秒 |
+| BossHealthBar | `DisplayRange` | `40` | 常规 Boss 血条显示距离，范围为 5 到 100 |
 | BossHealthBar | `HealthThreshold` | `105` | 最大血量大于该值时使用 BOSS 样式 |
 | BossHealthBar | `BossMaxHealth` | `3000` | 覆盖层接受的最大合理血量 |
 | CustomTexture | `Enabled` | `false` | 启用自定义填充材质 |
