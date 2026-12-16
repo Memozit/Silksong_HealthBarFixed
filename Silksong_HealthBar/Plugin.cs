@@ -5,6 +5,7 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace HealthbarPlugin
 {
@@ -13,7 +14,7 @@ namespace HealthbarPlugin
     {
         public const string PluginGuid = "com.Xiaohai.HealthbarAndDamageShow";
         public const string PluginName = "Healthbar&DamageShow";
-        public const string PluginVersion = "2.1.1";
+        public const string PluginVersion = "2.1.3";
 
         internal const float EnemyFillMarginMaximum = 40f;
         internal const float BossFillMarginMaximum = 80f;
@@ -83,47 +84,98 @@ namespace HealthbarPlugin
         {
             Instance = this;
             logger = Logger;
-            Config.SaveOnConfigSet = false;
-            BindConfiguration();
-            Config.Save();
-
             try
             {
+                Config.SaveOnConfigSet = false;
+                BindConfiguration();
+                NormalizeValues();
+                SaveSettings();
                 ValidateGameApi();
+                CustomTextureManager.Initialize();
+                runtimeRoot = new GameObject("HealthBar.Runtime");
+                DontDestroyOnLoad(runtimeRoot);
+                runtimeRoot.AddComponent<DamageTextManager>();
+                runtimeRoot.AddComponent<ConfigGUI>();
                 harmony = new Harmony(PluginGuid);
                 harmony.PatchAll(typeof(Plugin).Assembly);
+                SceneManager.activeSceneChanged += OnSceneChanged;
+                Ready = true;
+                Logger.LogInfo($"{PluginName} v{PluginVersion} 已加载，按 {ConfigGUI_Hotkey.Value} 打开设置。");
             }
             catch (Exception exception)
             {
-                Logger.LogError($"补丁初始化失败，模组已停止工作: {exception}");
+                Logger.LogError($"初始化失败，血条已停用。{exception}");
                 enabled = false;
-                return;
+                Shutdown();
             }
+        }
 
-            runtimeRoot = new GameObject("HealthBar.Runtime");
-            DontDestroyOnLoad(runtimeRoot);
-            runtimeRoot.AddComponent<DamageTextManager>();
-            runtimeRoot.AddComponent<ConfigGUI>();
-            CustomTextureManager.Initialize();
+        internal static bool Ready { get; private set; }
 
-            Logger.LogInfo($"{PluginName} v{PluginVersion} 已加载；按 {ConfigGUI_Hotkey.Value} 打开设置。");
+        internal void NormalizeValues()
+        {
+            foreach (var pair in Config)
+            {
+                var entry = pair.Value;
+                if (entry.BoxedValue is float value && (float.IsNaN(value) || float.IsInfinity(value)))
+                    entry.BoxedValue = entry.DefaultValue;
+            }
+            if (ConfigGUI_Hotkey.Value == KeyCode.None) ConfigGUI_Hotkey.Value = KeyCode.Home;
+        }
+
+        internal void SaveSettings()
+        {
+            try { Config.Save(); }
+            catch (Exception error) { Logger.LogWarning($"配置写入失败，本次仅在内存生效。{error.Message}"); }
+        }
+
+        private void OnEnable()
+        {
+            if (runtimeRoot == null) return;
+            runtimeRoot.SetActive(true);
+            Ready = true;
+        }
+
+        private void OnDisable()
+        {
+            Ready = false;
+            OnSceneChanged(default, default);
+            if (runtimeRoot != null) runtimeRoot.SetActive(false);
+        }
+
+        private void LateUpdate()
+        {
+            if (!Ready || !HealthBarCoordinator.HasWork) return;
+            var hero = HeroController.UnsafeInstance;
+            HealthBarCoordinator.Tick(hero == null ? (Vector3?)null : hero.transform.position, Time.unscaledTime);
+        }
+
+        private void OnSceneChanged(Scene from, Scene to)
+        {
+            BossNames.ClearReports();
+            HealthBarCoordinator.RemoveAllViews();
+            if (DamageTextManager.Instance != null) DamageTextManager.Instance.ClearAllDamageTexts();
         }
 
         private void OnDestroy()
         {
-            harmony?.UnpatchSelf();
+            Shutdown();
+            logger = null;
+            Instance = null;
+        }
+
+        private void Shutdown()
+        {
+            Ready = false;
+            SceneManager.activeSceneChanged -= OnSceneChanged;
+            try { harmony?.UnpatchSelf(); }
+            catch (Exception error) { Logger.LogWarning(error); }
+            harmony = null;
             HealthBarCoordinator.RemoveAllViews();
             CustomTextureManager.Dispose();
             RoundedSpriteCache.Dispose();
-
-            if (runtimeRoot != null)
-            {
-                Destroy(runtimeRoot);
-            }
-
+            if (runtimeRoot != null) Destroy(runtimeRoot);
             runtimeRoot = null;
-            logger = null;
-            Instance = null;
         }
 
         private static void ValidateGameApi()
@@ -132,9 +184,11 @@ namespace HealthbarPlugin
             PropertyInfo sendDamageTo = AccessTools.Property(typeof(HealthManager), "SendDamageTo");
             FieldInfo hp = AccessTools.Field(typeof(HealthManager), "hp");
 
-            if (takeDamage == null || sendDamageTo == null || hp == null)
+            if (takeDamage == null || sendDamageTo == null || hp?.FieldType != typeof(int)
+                || AccessTools.Field(typeof(HealthManager), "isDead")?.FieldType != typeof(bool)
+                || AccessTools.Field(typeof(HitInstance), "IsHeroDamage")?.FieldType != typeof(bool))
             {
-                throw new MissingMemberException("当前游戏的 HealthManager API 与本模组不兼容。需要 TakeDamage(HitInstance)、SendDamageTo 和 hp。");
+                throw new MissingMemberException("游戏版本不匹配，请检查 TakeDamage、SendDamageTo、hp、isDead 和 IsHeroDamage。");
             }
         }
 
@@ -198,63 +252,6 @@ namespace HealthbarPlugin
         private ConfigEntry<float> BindRange(string section, string key, float value, float min, float max, string description)
         {
             return Config.Bind(section, key, value, new ConfigDescription(description, new AcceptableValueRange<float>(min, max)));
-        }
-    }
-
-    [HarmonyPatch]
-    internal static class HealthManagerTakeDamagePatch
-    {
-        private sealed class DamageSnapshot
-        {
-            internal HealthManager Target;
-            internal int BeforeHealth;
-        }
-
-        private static MethodBase TargetMethod()
-        {
-            return AccessTools.Method(typeof(HealthManager), "TakeDamage", new[] { typeof(HitInstance) });
-        }
-
-        private static void Prefix(HealthManager __instance, HitInstance hitInstance, out DamageSnapshot __state)
-        {
-            __state = null;
-            if (__instance == null || !hitInstance.IsHeroDamage)
-            {
-                return;
-            }
-
-            HealthManager target = __instance.SendDamageTo;
-            if (target == null)
-            {
-                target = __instance;
-            }
-
-            if (target == null)
-            {
-                return;
-            }
-
-            __state = new DamageSnapshot
-            {
-                Target = target,
-                BeforeHealth = target.hp
-            };
-        }
-
-        private static void Postfix(DamageSnapshot __state)
-        {
-            if (__state == null || __state.Target == null)
-            {
-                return;
-            }
-
-            int afterHealth = __state.Target.hp;
-            if (afterHealth == __state.BeforeHealth)
-            {
-                return;
-            }
-
-            HealthBarCoordinator.OnHeroHealthChanged(__state.Target, __state.BeforeHealth, afterHealth);
         }
     }
 }

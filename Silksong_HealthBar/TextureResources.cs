@@ -58,14 +58,14 @@ namespace HealthbarPlugin
 
     internal static class RoundedSpriteCache
     {
-        private static readonly Dictionary<string, Sprite> Cache = new Dictionary<string, Sprite>();
+        private static readonly Dictionary<int, Sprite> Cache = new Dictionary<int, Sprite>();
 
         internal static Sprite Get(float requestedWidth, float requestedHeight, int requestedRadius)
         {
             int textureWidth = 128;
             int textureHeight = Mathf.Clamp(Mathf.RoundToInt(textureWidth * requestedHeight / Mathf.Max(1f, requestedWidth)), 8, 64);
             int radius = Mathf.Clamp(Mathf.RoundToInt(requestedRadius * textureWidth / Mathf.Max(1f, requestedWidth)), 0, textureHeight / 2);
-            string key = textureWidth + "x" + textureHeight + ":" + radius;
+            int key = (textureHeight << 8) | radius;
             Sprite cached;
             if (Cache.TryGetValue(key, out cached) && cached != null)
             {
@@ -208,7 +208,7 @@ namespace HealthbarPlugin
 
         private static Sprite Load(string fileName, bool trimTransparentMargins)
         {
-            string cacheKey = fileName + (trimTransparentMargins ? "|trim" : "|full");
+            string cacheKey = trimTransparentMargins ? fileName + "|trim" : fileName;
             Texture2D texture = null;
             Sprite cached;
             if (Cache.TryGetValue(cacheKey, out cached))
@@ -276,7 +276,9 @@ namespace HealthbarPlugin
                     }
                 }
 
-                Sprite sprite = Sprite.Create(texture, spriteRect, new Vector2(0.5f, 0.5f), 100f);
+                Sprite sprite = Sprite.Create(texture, spriteRect, new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+                // Trimming is complete. Keep only the GPU copy until reload.
+                texture.Apply(false, true);
                 sprite.name = texture.name;
                 Cache[cacheKey] = sprite;
                 return sprite;
@@ -302,7 +304,17 @@ namespace HealthbarPlugin
                 return false;
             }
 
-            Color32[] pixels = texture.GetPixels32();
+            // LoadImage can return RGB24 for opaque images.
+            if (texture.format == TextureFormat.RGB24)
+            {
+                rect = new Rect(0f, 0f, texture.width, texture.height);
+                return true;
+            }
+            // LoadImage yields RGBA32 for transparent PNGs. Read its native buffer
+            // directly to avoid another width * height * 4 byte managed array.
+            bool direct = texture.format == TextureFormat.RGBA32;
+            var buffer = direct ? texture.GetPixelData<Color32>(0) : default;
+            Color32[] converted = direct ? null : texture.GetPixels32();
             int minX = texture.width;
             int minY = texture.height;
             int maxX = -1;
@@ -312,15 +324,16 @@ namespace HealthbarPlugin
                 int row = y * texture.width;
                 for (int x = 0; x < texture.width; x++)
                 {
-                    if (pixels[row + x].a < MinimumVisibleAlpha)
+                    byte alpha = direct ? buffer[row + x].a : converted[row + x].a;
+                    if (alpha < MinimumVisibleAlpha)
                     {
                         continue;
                     }
 
-                    minX = Mathf.Min(minX, x);
-                    minY = Mathf.Min(minY, y);
-                    maxX = Mathf.Max(maxX, x);
-                    maxY = Mathf.Max(maxY, y);
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    maxY = y;
                 }
             }
 

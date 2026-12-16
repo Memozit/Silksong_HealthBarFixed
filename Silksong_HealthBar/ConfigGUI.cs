@@ -6,20 +6,22 @@ namespace HealthbarPlugin
 {
     public class ConfigGUI : MonoBehaviour
     {
-        private bool showGUI = false;
+        private bool showGUI;
+        private bool dirty;
+        private void Changed(object sender, SettingChangedEventArgs args) => dirty = true;
         private Rect windowRect = new Rect(20, 20, 400, 600);
         private Vector2 scrollPosition = Vector2.zero;
         private bool isEnglish = false; // 默认中文
         private CursorLockMode previousCursorLockMode;
         private bool previousCursorVisible;
-        
+
         // 语言文本字典
         private Dictionary<string, string> texts = new Dictionary<string, string>
         {
             // 窗口标题
             {"window_title_cn", "Silksong HealthBar 配置面板"},
             {"window_title_en", "Silksong HealthBar Config Panel"},
-            
+
             // 分组标题
             {"display_settings_cn", "=== 显示开关配置 ==="},
             {"display_settings_en", "=== Display Settings ==="},
@@ -29,7 +31,7 @@ namespace HealthbarPlugin
             {"healthbar_settings_en", "=== Health Bar Settings ==="},
             {"boss_settings_cn", "=== BOSS血条配置 ==="},
             {"boss_settings_en", "=== Boss Health Bar Settings ==="},
-            
+
             // 配置项
             {"show_enemy_healthbar_cn", "显示普通敌人血条"},
             {"show_enemy_healthbar_en", "Show Normal Enemy Health Bars"},
@@ -41,7 +43,7 @@ namespace HealthbarPlugin
             {"damage_text_use_sign_en", "Show +/- Signs"},
             {"damage_text_use_sign_label_cn", "伤害文本使用符号:"},
             {"damage_text_use_sign_label_en", "Damage Text Use Signs:"},
-            
+
             // 滑块标签
             {"damage_text_duration_cn", "伤害文本持续时间"},
             {"damage_text_duration_en", "Damage Text Duration"},
@@ -49,7 +51,7 @@ namespace HealthbarPlugin
             {"damage_text_fontsize_en", "Damage Text Font Size"},
             {"damage_text_color_cn", "伤害文本颜色 (十六进制):"},
             {"damage_text_color_en", "Damage Text Color (Hex):"},
-            
+
             {"healthbar_fill_color_cn", "血条填充颜色 (十六进制):"},
             {"healthbar_fill_color_en", "Health Bar Fill Color (Hex):"},
             {"healthbar_background_color_cn", "血条背景颜色 (十六进制):"},
@@ -77,7 +79,9 @@ namespace HealthbarPlugin
             {"healthbar_fill_margin_top_en", "Health Bar Fill Top Margin"},
             {"healthbar_fill_margin_bottom_cn", "血条填充物下边距"},
             {"healthbar_fill_margin_bottom_en", "Health Bar Fill Bottom Margin"},
-            
+
+            {"boss_max_hp_cn", "跟踪血量上限"},
+            {"boss_max_hp_en", "Maximum tracked health"},
             {"boss_health_threshold_cn", "BOSS血量阈值"},
             {"boss_health_threshold_en", "Boss Health Threshold"},
             {"boss_healthbar_fill_color_cn", "BOSS血条填充颜色 (十六进制):"},
@@ -104,7 +108,7 @@ namespace HealthbarPlugin
             {"boss_healthbar_fill_margin_left_en", "Boss Health Bar Fill Left Margin"},
             {"boss_healthbar_fill_margin_right_cn", "BOSS血条填充物右边距"},
             {"boss_healthbar_fill_margin_right_en", "Boss Health Bar Fill Right Margin"},
-            
+
             // 血条形状
             {"healthbar_shape_cn", "敌人血条形状"},
             {"healthbar_shape_en", "Enemy Health Bar Shape"},
@@ -119,11 +123,7 @@ namespace HealthbarPlugin
             {"corner_radius_en", "Corner Radius"},
             {"boss_corner_radius_cn", "BOSS血条圆角半径"},
             {"boss_corner_radius_en", "Boss Health Bar Corner Radius"},
-            
 
-            
-
-            
             // 自定义材质
             {"custom_texture_settings_cn", "=== 自定义材质配置 ==="},
             {"custom_texture_settings_en", "=== Custom Texture Settings ==="},
@@ -145,13 +145,13 @@ namespace HealthbarPlugin
             {"reload_textures_en", "Reload Textures"},
             {"texture_path_info_cn", "材质路径: DLL目录/Texture/\nHpBar.png (敌人填充) | BG_Enemy.png (敌人背景)\nHpBar_Boss.png (BOSS填充) | BG_Boss.png (BOSS背景)"},
             {"texture_path_info_en", "Texture Path: DLL Directory/Texture/\nHpBar.png (Enemy Fill) | BG_Enemy.png (Enemy Background)\nHpBar_Boss.png (Boss Fill) | BG_Boss.png (Boss Background)"},
-            
+
             // 性能优化
             {"performance_settings_cn", "=== 性能优化配置 ==="},
             {"performance_settings_en", "=== Performance Settings ==="},
             {"use_simplified_corners_cn", "使用简化圆角算法（推荐）"},
             {"use_simplified_corners_en", "Use Simplified Corner Algorithm (Recommended)"},
-            
+
             // 按钮
             {"save_config_cn", "保存配置"},
             {"save_config_en", "Save Config"},
@@ -159,68 +159,78 @@ namespace HealthbarPlugin
             {"reset_defaults_en", "Reset to Defaults"},
             {"close_panel_cn", "关闭面板"},
             {"close_panel_en", "Close Panel"},
-            
+
             // 单位
             {"seconds_cn", "秒"},
             {"seconds_en", "s"},
 
-            {"display_tips_cn","修改后点击“保存配置”立即应用；关闭的血条会被清理。" },
-            {"display_tips_en","Click Save Config to apply changes immediately; disabled bars are removed." }
+            {"display_tips_cn","点击保存或关闭面板即可应用修改。自定义贴图优先于默认形状。" },
+            {"display_tips_en","Save or close to apply changes. Custom textures take priority over shapes." }
         };
-        
+
         private string GetText(string key)
         {
-            string suffix = isEnglish ? "_en" : "_cn";
-            return texts.ContainsKey(key + suffix) ? texts[key + suffix] : key;
+            return texts.TryGetValue(key + (isEnglish ? "_en" : "_cn"), out string value) ? value : key;
         }
-        
-        void Update()
-        {
-            // 使用用户配置的热键切换 GUI 显示
-            if (Input.GetKeyDown(Plugin.ConfigGUI_Hotkey.Value))
-            {
-                showGUI = !showGUI;
-                if (showGUI)
-                {
-                    previousCursorLockMode = Cursor.lockState;
-                    previousCursorVisible = Cursor.visible;
-                    Cursor.lockState = CursorLockMode.None;
-                    Cursor.visible = true;
-                }
-                else
-                {
-                    RestoreCursor();
-                }
-            }
 
-            if (showGUI)
+        private void Update()
+        {
+            if (Input.GetKeyDown(Plugin.ConfigGUI_Hotkey.Value)) SetOpen(!showGUI);
+            if (!showGUI) return;
+            if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+            if (!Cursor.visible) Cursor.visible = true;
+        }
+
+        private void SetOpen(bool open)
+        {
+            if (showGUI == open) return;
+            showGUI = open;
+            if (open)
             {
+                Plugin.Instance.Config.SettingChanged += Changed;
+                previousCursorLockMode = Cursor.lockState;
+                previousCursorVisible = Cursor.visible;
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
             }
-        }
-
-        private void OnDestroy()
-        {
-            if (showGUI)
+            else
             {
-                RestoreCursor();
+                Cursor.lockState = previousCursorLockMode;
+                Cursor.visible = previousCursorVisible;
+                if (Plugin.Instance != null)
+                {
+                    Plugin.Instance.Config.SettingChanged -= Changed;
+                    if (dirty && Plugin.Ready) SaveAndApply();
+                }
             }
         }
 
-        private void RestoreCursor()
-        {
-            Cursor.lockState = previousCursorLockMode;
-            Cursor.visible = previousCursorVisible;
-        }
-        
-        void OnGUI()
+        private void OnDisable() => SetOpen(false);
+
+        private void OnGUI()
         {
             if (!showGUI) return;
-            
-            windowRect = GUI.Window(0, windowRect, ConfigWindow, GetText("window_title"));
+            windowRect.width = Mathf.Min(400, Screen.width);
+            windowRect.height = Mathf.Min(600, Screen.height);
+            windowRect.x = Mathf.Clamp(windowRect.x, 0, Screen.width - windowRect.width);
+            windowRect.y = Mathf.Clamp(windowRect.y, 0, Screen.height - windowRect.height);
+            windowRect = GUI.Window(GetInstanceID(), windowRect, ConfigWindow, GetText("window_title"));
         }
-        
+
+        private static float Slider(ConfigEntry<float> entry)
+        {
+            var limits = (AcceptableValueRange<float>)entry.Description.AcceptableValues;
+            return GUILayout.HorizontalSlider(entry.Value, limits.MinValue, limits.MaxValue);
+        }
+
+        private static int Slider(ConfigEntry<int> entry)
+        {
+            var limits = (AcceptableValueRange<int>)entry.Description.AcceptableValues;
+            // Keep common thresholds adjustable while preserving large values entered in the cfg.
+            int upper = entry == Plugin.BossHealthThreshold ? Mathf.Max(1000, entry.Value) : limits.MaxValue;
+            return Mathf.RoundToInt(GUILayout.HorizontalSlider(entry.Value, limits.MinValue, upper));
+        }
+
         void ConfigWindow(int windowID)
         {
             // 语言切换按钮
@@ -238,195 +248,156 @@ namespace HealthbarPlugin
             GUILayout.Label(GetText("display_tips"));
 
             GUILayout.Space(5);
-            
+
             scrollPosition = GUILayout.BeginScrollView(scrollPosition);
-            
+
             GUILayout.Label(GetText("display_settings"), GUI.skin.box);
-            
+
             Plugin.ShowEnemyHealthBar.Value = GUILayout.Toggle(Plugin.ShowEnemyHealthBar.Value, GetText("show_enemy_healthbar"));
             Plugin.ShowBossHealthBar.Value = GUILayout.Toggle(Plugin.ShowBossHealthBar.Value, GetText("show_boss_healthbar"));
             Plugin.ShowDamageText.Value = GUILayout.Toggle(Plugin.ShowDamageText.Value, GetText("show_damage_text"));
-            
+
             GUILayout.Label(GetText("damage_text_use_sign_label"));
             Plugin.DamageTextUseSign.Value = GUILayout.Toggle(Plugin.DamageTextUseSign.Value, GetText("damage_text_use_sign"));
-            
+
             GUILayout.Space(10);
             GUILayout.Label(GetText("damage_text_settings"), GUI.skin.box);
-            
+
             GUILayout.Label($"{GetText("damage_text_duration")}: {Plugin.DamageTextDuration.Value:F1}{GetText("seconds")}");
-            Plugin.DamageTextDuration.Value = GUILayout.HorizontalSlider(Plugin.DamageTextDuration.Value, 0.5f, 5.0f);
-            
+            Plugin.DamageTextDuration.Value = Slider(Plugin.DamageTextDuration);
+
             GUILayout.Label($"{GetText("damage_text_fontsize")}: {Plugin.DamageTextFontSize.Value}");
-            Plugin.DamageTextFontSize.Value = (int)GUILayout.HorizontalSlider(Plugin.DamageTextFontSize.Value, 10, 100);
-            
+            Plugin.DamageTextFontSize.Value = Slider(Plugin.DamageTextFontSize);
+
             GUILayout.Label(GetText("damage_text_color"));
             Plugin.DamageTextColor.Value = GUILayout.TextField(Plugin.DamageTextColor.Value);
-            
+
             GUILayout.Space(10);
             GUILayout.Label(GetText("healthbar_settings"), GUI.skin.box);
-            
+
             GUILayout.Label(GetText("healthbar_fill_color"));
             Plugin.HealthBarFillColor.Value = GUILayout.TextField(Plugin.HealthBarFillColor.Value);
-            
+
             GUILayout.Label(GetText("healthbar_background_color"));
             Plugin.HealthBarBackgroundColor.Value = GUILayout.TextField(Plugin.HealthBarBackgroundColor.Value);
-            
 
-            
             GUILayout.Label($"{GetText("healthbar_width")}: {Plugin.HealthBarWidth.Value:F0}");
-            Plugin.HealthBarWidth.Value = GUILayout.HorizontalSlider(Plugin.HealthBarWidth.Value, 50f, 500f);
-            
+            Plugin.HealthBarWidth.Value = Slider(Plugin.HealthBarWidth);
+
             GUILayout.Label($"{GetText("healthbar_height")}: {Plugin.HealthBarHeight.Value:F0}");
-            Plugin.HealthBarHeight.Value = GUILayout.HorizontalSlider(Plugin.HealthBarHeight.Value, 10f, 100f);
-            
+            Plugin.HealthBarHeight.Value = Slider(Plugin.HealthBarHeight);
+
             Plugin.ShowHealthBarNumbers.Value = GUILayout.Toggle(Plugin.ShowHealthBarNumbers.Value, GetText("show_healthbar_numbers"));
-            
+
             GUILayout.Label($"{GetText("healthbar_numbers_fontsize")}: {Plugin.HealthBarNumbersFontSize.Value}");
-            Plugin.HealthBarNumbersFontSize.Value = (int)GUILayout.HorizontalSlider(Plugin.HealthBarNumbersFontSize.Value, 1, 100);
-            
+            Plugin.HealthBarNumbersFontSize.Value = Slider(Plugin.HealthBarNumbersFontSize);
+
             GUILayout.Label(GetText("healthbar_numbers_color"));
             Plugin.HealthBarNumbersColor.Value = GUILayout.TextField(Plugin.HealthBarNumbersColor.Value);
-            
+
             GUILayout.Label($"{GetText("healthbar_hide_delay")}: {Plugin.HealthBarHideDelay.Value:F1}{GetText("seconds")}");
-            Plugin.HealthBarHideDelay.Value = GUILayout.HorizontalSlider(Plugin.HealthBarHideDelay.Value, 0.5f, 5.0f);
-            
+            Plugin.HealthBarHideDelay.Value = Slider(Plugin.HealthBarHideDelay);
+
             GUILayout.Label($"{GetText("healthbar_numbers_vertical_offset")}: {Plugin.HealthBarNumbersVerticalOffset.Value:F2}");
-            Plugin.HealthBarNumbersVerticalOffset.Value = GUILayout.HorizontalSlider(Plugin.HealthBarNumbersVerticalOffset.Value, -5.00f, 5.00f);
-            
+            Plugin.HealthBarNumbersVerticalOffset.Value = Slider(Plugin.HealthBarNumbersVerticalOffset);
+
             Plugin.HealthBarNumbersInsideBar.Value = GUILayout.Toggle(Plugin.HealthBarNumbersInsideBar.Value, GetText("healthbar_numbers_inside_bar"));
-            
+
             Plugin.HealthBarNumbersAutoWhiteOnLowHealth.Value = GUILayout.Toggle(Plugin.HealthBarNumbersAutoWhiteOnLowHealth.Value, GetText("healthbar_numbers_auto_white"));
-            
+
             // 血条填充物边距配置
             GUILayout.Label($"{GetText("healthbar_fill_margin_top")}: {Plugin.HealthBarFillMarginTop.Value:F1}");
-            Plugin.HealthBarFillMarginTop.Value = GUILayout.HorizontalSlider(Plugin.HealthBarFillMarginTop.Value, 0f, Plugin.EnemyFillMarginMaximum);
-            
+            Plugin.HealthBarFillMarginTop.Value = Slider(Plugin.HealthBarFillMarginTop);
+
             GUILayout.Label($"{GetText("healthbar_fill_margin_bottom")}: {Plugin.HealthBarFillMarginBottom.Value:F1}");
-            Plugin.HealthBarFillMarginBottom.Value = GUILayout.HorizontalSlider(Plugin.HealthBarFillMarginBottom.Value, 0f, Plugin.EnemyFillMarginMaximum);
-            
+            Plugin.HealthBarFillMarginBottom.Value = Slider(Plugin.HealthBarFillMarginBottom);
+
             // 敌人血条形状选择
             GUILayout.Label(GetText("healthbar_shape"));
-            
-            // 检查是否使用自定义材质
-            bool hasCustomTexture = CustomTextureManager.GetEnemyHealthBarTexture() != null;
-            
-            if (!hasCustomTexture)
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Toggle(Plugin.HealthBarShape.Value == 1, GetText("shape_rectangle")))
+                Plugin.HealthBarShape.Value = 1;
+            if (GUILayout.Toggle(Plugin.HealthBarShape.Value == 2, GetText("shape_rounded")))
+                Plugin.HealthBarShape.Value = 2;
+            GUILayout.EndHorizontal();
+
+            // 敌人血条圆角半径（仅在圆角模式下显示）
+            if (Plugin.HealthBarShape.Value == 2)
             {
-                // 原始材质时显示提示并禁用圆角选项
-                GUILayout.Label("(原始材质仅支持长方形样式)", GUI.skin.box);
-                GUILayout.BeginHorizontal();
-                GUILayout.Toggle(true, GetText("shape_rectangle")); // 强制选中长方形
-                GUI.enabled = false; // 禁用圆角选项
-                GUILayout.Toggle(false, GetText("shape_rounded"));
-                GUI.enabled = true; // 恢复GUI状态
-                GUILayout.EndHorizontal();
-                Plugin.HealthBarShape.Value = 1; // 强制设为长方形
+                GUILayout.Label($"{GetText("corner_radius")}: {Plugin.HealthBarCornerRadius.Value}");
+                Plugin.HealthBarCornerRadius.Value = Slider(Plugin.HealthBarCornerRadius);
             }
-            else
-            {
-                // 有自定义材质时正常显示选项
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Toggle(Plugin.HealthBarShape.Value == 1, GetText("shape_rectangle")))
-                    Plugin.HealthBarShape.Value = 1;
-                if (GUILayout.Toggle(Plugin.HealthBarShape.Value == 2, GetText("shape_rounded")))
-                    Plugin.HealthBarShape.Value = 2;
-                GUILayout.EndHorizontal();
-                
-                // 敌人血条圆角半径（仅在圆角模式下显示）
-                if (Plugin.HealthBarShape.Value == 2)
-                {
-                    GUILayout.Label($"{GetText("corner_radius")}: {Plugin.HealthBarCornerRadius.Value}");
-                    Plugin.HealthBarCornerRadius.Value = (int)GUILayout.HorizontalSlider(Plugin.HealthBarCornerRadius.Value, 5, 50);
-                }
-            }
-            
+
             GUILayout.Space(10);
             GUILayout.Label(GetText("boss_settings"), GUI.skin.box);
-            
+
             GUILayout.Label($"{GetText("boss_health_threshold")}: {Plugin.BossHealthThreshold.Value}");
-            Plugin.BossHealthThreshold.Value = (int)GUILayout.HorizontalSlider(Plugin.BossHealthThreshold.Value, 50, 1000);
-            
+            Plugin.BossHealthThreshold.Value = Slider(Plugin.BossHealthThreshold);
+            GUILayout.Label($"{GetText("boss_max_hp")}: {Plugin.BossMaxHealth.Value:F0}");
+            Plugin.BossMaxHealth.Value = Mathf.Round(GUILayout.HorizontalSlider(Plugin.BossMaxHealth.Value,
+                1f, Mathf.Max(10000f, Plugin.BossMaxHealth.Value)));
+
             GUILayout.Label(GetText("boss_healthbar_fill_color"));
             Plugin.BossHealthBarFillColor.Value = GUILayout.TextField(Plugin.BossHealthBarFillColor.Value);
-            
+
             GUILayout.Label(GetText("boss_healthbar_background_color"));
             Plugin.BossHealthBarBackgroundColor.Value = GUILayout.TextField(Plugin.BossHealthBarBackgroundColor.Value);
-            
+
             GUILayout.Label($"{GetText("boss_healthbar_width")}: {Plugin.BossHealthBarWidth.Value:F0}");
-            Plugin.BossHealthBarWidth.Value = GUILayout.HorizontalSlider(Plugin.BossHealthBarWidth.Value, 500f, 1200f);
-            
+            Plugin.BossHealthBarWidth.Value = Slider(Plugin.BossHealthBarWidth);
+
             GUILayout.Label($"{GetText("boss_healthbar_height")}: {Plugin.BossHealthBarHeight.Value:F0}");
-            Plugin.BossHealthBarHeight.Value = GUILayout.HorizontalSlider(Plugin.BossHealthBarHeight.Value, 10f, 50f);
-            
+            Plugin.BossHealthBarHeight.Value = Slider(Plugin.BossHealthBarHeight);
+
             Plugin.BossHealthBarBottomPosition.Value = GUILayout.Toggle(Plugin.BossHealthBarBottomPosition.Value, GetText("boss_healthbar_bottom_position"));
-            
+
             GUILayout.Label(GetText("boss_healthbar_name_color"));
             Plugin.BossHealthBarNameColor.Value = GUILayout.TextField(Plugin.BossHealthBarNameColor.Value);
-            
+
             Plugin.ShowBossHealthBarNumbers.Value = GUILayout.Toggle(Plugin.ShowBossHealthBarNumbers.Value, GetText("show_boss_healthbar_numbers"));
-            
+
             GUILayout.Label(GetText("boss_healthbar_numbers_color"));
             Plugin.BossHealthBarNumbersColor.Value = GUILayout.TextField(Plugin.BossHealthBarNumbersColor.Value);
-            
+
             // BOSS血条填充物边距配置
             GUILayout.Label($"{GetText("boss_healthbar_fill_margin_top")}: {Plugin.BossHealthBarFillMarginTop.Value:F1}");
-            Plugin.BossHealthBarFillMarginTop.Value = GUILayout.HorizontalSlider(Plugin.BossHealthBarFillMarginTop.Value, 0f, Plugin.BossFillMarginMaximum);
-            
+            Plugin.BossHealthBarFillMarginTop.Value = Slider(Plugin.BossHealthBarFillMarginTop);
+
             GUILayout.Label($"{GetText("boss_healthbar_fill_margin_bottom")}: {Plugin.BossHealthBarFillMarginBottom.Value:F1}");
-            Plugin.BossHealthBarFillMarginBottom.Value = GUILayout.HorizontalSlider(Plugin.BossHealthBarFillMarginBottom.Value, 0f, Plugin.BossFillMarginMaximum);
-            
+            Plugin.BossHealthBarFillMarginBottom.Value = Slider(Plugin.BossHealthBarFillMarginBottom);
+
             GUILayout.Label($"{GetText("boss_healthbar_fill_margin_left")}: {Plugin.BossHealthBarFillMarginLeft.Value:F1}");
-            Plugin.BossHealthBarFillMarginLeft.Value = GUILayout.HorizontalSlider(Plugin.BossHealthBarFillMarginLeft.Value, 0f, Plugin.BossFillMarginMaximum);
-            
+            Plugin.BossHealthBarFillMarginLeft.Value = Slider(Plugin.BossHealthBarFillMarginLeft);
+
             GUILayout.Label($"{GetText("boss_healthbar_fill_margin_right")}: {Plugin.BossHealthBarFillMarginRight.Value:F1}");
-            Plugin.BossHealthBarFillMarginRight.Value = GUILayout.HorizontalSlider(Plugin.BossHealthBarFillMarginRight.Value, 0f, Plugin.BossFillMarginMaximum);
-            
+            Plugin.BossHealthBarFillMarginRight.Value = Slider(Plugin.BossHealthBarFillMarginRight);
+
             // BOSS血条形状选择
             GUILayout.Label(GetText("boss_healthbar_shape"));
-            
-            // 检查是否使用自定义材质
-            bool hasBossCustomTexture = CustomTextureManager.GetBossHealthBarTexture() != null;
-            
-            if (!hasBossCustomTexture)
-            {
-                // 原始材质时显示提示并禁用圆角选项
-                GUILayout.Label("(原始材质仅支持长方形样式)", GUI.skin.box);
-                GUILayout.BeginHorizontal();
-                GUILayout.Toggle(true, GetText("shape_rectangle")); // 强制选中长方形
-                GUI.enabled = false; // 禁用圆角选项
-                GUILayout.Toggle(false, GetText("shape_rounded"));
-                GUI.enabled = true; // 恢复GUI状态
-                GUILayout.EndHorizontal();
-                Plugin.BossHealthBarShape.Value = 1; // 强制设为长方形
-            }
-            else
-            {
-                // 有自定义材质时正常显示选项
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Toggle(Plugin.BossHealthBarShape.Value == 1, GetText("shape_rectangle")))
-                    Plugin.BossHealthBarShape.Value = 1;
-                if (GUILayout.Toggle(Plugin.BossHealthBarShape.Value == 2, GetText("shape_rounded")))
-                    Plugin.BossHealthBarShape.Value = 2;
-                GUILayout.EndHorizontal();
-                
-                // BOSS血条圆角半径（仅在圆角模式下显示）
-                if (Plugin.BossHealthBarShape.Value == 2)
-                {
-                    GUILayout.Label($"{GetText("boss_corner_radius")}: {Plugin.BossHealthBarCornerRadius.Value}");
-                    Plugin.BossHealthBarCornerRadius.Value = (int)GUILayout.HorizontalSlider(Plugin.BossHealthBarCornerRadius.Value, 5, 50);
-                }
-            }
-            
 
-            
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Toggle(Plugin.BossHealthBarShape.Value == 1, GetText("shape_rectangle")))
+                Plugin.BossHealthBarShape.Value = 1;
+            if (GUILayout.Toggle(Plugin.BossHealthBarShape.Value == 2, GetText("shape_rounded")))
+                Plugin.BossHealthBarShape.Value = 2;
+            GUILayout.EndHorizontal();
+
+            // BOSS血条圆角半径（仅在圆角模式下显示）
+            if (Plugin.BossHealthBarShape.Value == 2)
+            {
+                GUILayout.Label($"{GetText("boss_corner_radius")}: {Plugin.BossHealthBarCornerRadius.Value}");
+                Plugin.BossHealthBarCornerRadius.Value = Slider(Plugin.BossHealthBarCornerRadius);
+            }
+
             GUILayout.Space(10);
             GUILayout.Label(GetText("custom_texture_settings"), GUI.skin.box);
-            
+
             Plugin.UseCustomTextures.Value = GUILayout.Toggle(Plugin.UseCustomTextures.Value, GetText("use_custom_textures"));
             Plugin.UseCustomEnemyBackground.Value = GUILayout.Toggle(Plugin.UseCustomEnemyBackground.Value, GetText("use_custom_enemy_background"));
             Plugin.UseCustomBossBackground.Value = GUILayout.Toggle(Plugin.UseCustomBossBackground.Value, GetText("use_custom_boss_background"));
-            
-            if (Plugin.UseCustomTextures.Value)
+
+            if (Plugin.UseCustomTextures.Value || Plugin.UseCustomEnemyBackground.Value || Plugin.UseCustomBossBackground.Value)
             {
                 // 材质缩放模式选择
                 GUILayout.Label(GetText("custom_texture_scale_mode"));
@@ -437,11 +408,9 @@ namespace HealthbarPlugin
                     Plugin.CustomTextureScaleMode.Value = 2;
                 GUILayout.EndHorizontal();
 
-                Plugin.TrimCustomTextureMargins.Value = GUILayout.Toggle(Plugin.TrimCustomTextureMargins.Value, GetText("trim_transparent_margins"));
-            }
+                if (Plugin.UseCustomTextures.Value)
+                    Plugin.TrimCustomTextureMargins.Value = GUILayout.Toggle(Plugin.TrimCustomTextureMargins.Value, GetText("trim_transparent_margins"));
 
-            if (Plugin.UseCustomTextures.Value || Plugin.UseCustomEnemyBackground.Value || Plugin.UseCustomBossBackground.Value)
-            {
                 if (GUILayout.Button(GetText("reload_textures")))
                 {
                     CustomTextureManager.ReloadTextures();
@@ -450,34 +419,32 @@ namespace HealthbarPlugin
 
                 GUILayout.Label(GetText("texture_path_info"), GUI.skin.textArea);
             }
-            
+
             GUILayout.EndScrollView();
-            
+
             GUILayout.Space(10);
-            
+
             // 按钮布局
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(GetText("save_config")))
             {
-                Plugin.Instance.Config.Save();
-                RecreateAllHealthBars();
+                SaveAndApply();
             }
-            
+
             if (GUILayout.Button(GetText("reset_defaults")))
             {
                 ResetToDefaults();
             }
             GUILayout.EndHorizontal();
-            
+
             if (GUILayout.Button(GetText("close_panel")))
             {
-                showGUI = false;
-                RestoreCursor();
+                SetOpen(false);
             }
-            
+
             GUI.DragWindow();
         }
-        
+
         /// <summary>
         /// 重新创建所有血条以应用新配置
         /// </summary>
@@ -490,7 +457,7 @@ namespace HealthbarPlugin
                 {
                     DamageTextManager.Instance.ClearAllDamageTexts();
                 }
-                
+
                 HealthBarCoordinator.RefreshAllViews();
             }
             catch (System.Exception e)
@@ -498,86 +465,23 @@ namespace HealthbarPlugin
                 Plugin.logger.LogError($"重新创建血条时发生错误: {e.Message}");
             }
         }
-        
+
         /// <summary>
         /// 恢复所有配置项为默认值
         /// </summary>
         private void ResetToDefaults()
         {
-            try
-            {
-                // 显示开关配置
-                Plugin.ShowEnemyHealthBar.Value = true;
-                Plugin.ShowBossHealthBar.Value = true;
-                Plugin.ShowDamageText.Value = true;
-                Plugin.ConfigGUI_Hotkey.Value = KeyCode.Home;
-                
-                // 伤害文本配置
-                Plugin.DamageTextDuration.Value = 2.0f;
-                Plugin.DamageTextFontSize.Value = 55;
-                Plugin.DamageTextColor.Value = "#DC143CFF";
-                Plugin.DamageTextUseSign.Value = true;
-                
-                // 血条配置
-                Plugin.HealthBarFillColor.Value = "#beb8b8ff";
-                Plugin.HealthBarWidth.Value = 135f;
-                Plugin.HealthBarHeight.Value = 25f;
-                Plugin.ShowHealthBarNumbers.Value = true;
-                Plugin.HealthBarNumbersFontSize.Value = 32;
-                Plugin.HealthBarNumbersColor.Value = "#0e0404ff";
-                Plugin.HealthBarHideDelay.Value = 1.5f;
-                Plugin.HealthBarNumbersVerticalOffset.Value = 0.3f;
-                Plugin.HealthBarNumbersInsideBar.Value = false;
-                Plugin.HealthBarNumbersAutoWhiteOnLowHealth.Value = true;
-                Plugin.HealthBarFillMarginTop.Value = 2f;
-                Plugin.HealthBarFillMarginBottom.Value = 2f;
-                Plugin.HealthBarBackgroundColor.Value = "#00000085";
+            foreach (var pair in Plugin.Instance.Config)
+                pair.Value.BoxedValue = pair.Value.DefaultValue;
+            SaveAndApply();
+        }
 
-                // BOSS血条配置
-                Plugin.BossHealthThreshold.Value = 105;
-                Plugin.BossHealthBarFillColor.Value = "#beb8b8ff";
-                Plugin.BossHealthBarBackgroundColor.Value = "#00000080";
-                Plugin.BossHealthBarWidth.Value = 900f;
-                Plugin.BossHealthBarHeight.Value = 25f;
-                Plugin.BossHealthBarBottomPosition.Value = true;
-                Plugin.BossHealthBarNameColor.Value = "#0e0404ff";
-                Plugin.ShowBossHealthBarNumbers.Value = true;
-                Plugin.BossMaxHealth.Value = 3000f;
-                Plugin.BossHealthBarNumbersColor.Value = "#0e0404ff";
-                Plugin.BossHealthBarFillMarginTop.Value = 2f;
-                Plugin.BossHealthBarFillMarginBottom.Value = 2f;
-                Plugin.BossHealthBarFillMarginLeft.Value = 2f;
-                Plugin.BossHealthBarFillMarginRight.Value = 2f;
-                
-                // 血条形状配置
-                Plugin.HealthBarShape.Value = 1;
-                Plugin.BossHealthBarShape.Value = 1;
-                
-                // 圆角半径配置
-                Plugin.HealthBarCornerRadius.Value = 30;
-                Plugin.BossHealthBarCornerRadius.Value = 30;
-                
-                // 自定义材质配置
-                Plugin.UseCustomTextures.Value = false;
-                Plugin.TrimCustomTextureMargins.Value = true;
-                Plugin.UseCustomEnemyBackground.Value = false;
-                Plugin.UseCustomBossBackground.Value = false;
-                Plugin.CustomTextureScaleMode.Value = 1;
-                
-
-                
-                // 保存配置
-                Plugin.Instance.Config.Save();
-                
-                // 重新创建所有血条以应用新配置
-                RecreateAllHealthBars();
-                
-
-            }
-            catch (System.Exception e)
-            {
-                Plugin.logger.LogError($"恢复默认配置时发生错误: {e.Message}");
-            }
+        private void SaveAndApply()
+        {
+            Plugin.Instance.NormalizeValues();
+            Plugin.Instance.SaveSettings();
+            dirty = false;
+            RecreateAllHealthBars();
         }
     }
 }

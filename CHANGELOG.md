@@ -1,5 +1,20 @@
 # Changelog / 更新日志
 
+## Version 2.1.3
+
+- Resolve missing boss names through in-game journal, Bay and title keys, including Sea of Sorrow encounters.
+- Disambiguate shared actor names by scene. Retry delayed bindings and refresh displayed names on language changes.
+- Use a Chinese fallback for unknown internal names in Chinese locales. Unresolved cases are logged with the scene and actor under [BossName].
+- Kept 2.1.2's damage, cleanup and configuration behavior intact.
+
+## Version 2.1.2
+
+- Ported the local lifecycle fixes onto 2.1.1. Death with positive HP, pooling, refills, scene changes and plugin shutdown now retire the old canvas immediately.
+- Added attributed extra and tag damage, nested damage accounting and a fallback for shared or partially damaged targets.
+- Retained 2.1.1 texture and player filters. Fixed clipped top boss names, extreme margins, reset defaults, built-in rounded styles and out-of-range panel sliders.
+- Reused damage text in arrival order, preserved configured alpha, cached number formatting and removed per-target update callbacks and scene scans.
+- Tested on Windows 1.1.33404 with BepInEx 5.4.23.4. See tests/README.md for reproduction and limitations.
+
 ## Version 2.1.1
 
 - Fixed the in-game fill-margin sliders so they expose the full validated enemy (`0–40`) and boss (`0–80`) ranges.

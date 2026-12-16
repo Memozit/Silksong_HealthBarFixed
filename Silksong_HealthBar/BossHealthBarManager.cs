@@ -12,17 +12,13 @@ namespace HealthbarPlugin
             if (bar != null && !Bars.Contains(bar))
             {
                 Bars.Add(bar);
+                RefreshLayout();
             }
-            RefreshLayout();
         }
 
         public static void Unregister(BossHealthBar bar)
         {
-            if (bar != null)
-            {
-                Bars.Remove(bar);
-            }
-            RefreshLayout();
+            if (!ReferenceEquals(bar, null) && Bars.Remove(bar)) RefreshLayout();
         }
 
         // Compatibility aliases for older integrations.

@@ -1,166 +1,24 @@
-using System;
-using System.Reflection;
-using HarmonyLib;
+using TeamCherry.Localization;
+using GameLanguage = TeamCherry.Localization.Language;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace HealthbarPlugin
 {
-    internal static class HealthBarCoordinator
-    {
-        internal static void OnHeroHealthChanged(HealthManager target, int beforeHealth, int afterHealth)
-        {
-            int damage = beforeHealth - afterHealth;
-            if (damage > 0 && Plugin.ShowDamageText.Value && DamageTextManager.Instance != null)
-            {
-                DamageTextManager.Instance.ShowDamageText(target.transform.position, damage);
-            }
-
-            int observedMaximum = Mathf.Max(beforeHealth, afterHealth);
-            EnemyHealthBar enemyView = target.GetComponent<EnemyHealthBar>();
-            BossHealthBar bossView = target.GetComponent<BossHealthBar>();
-            if (enemyView != null)
-            {
-                observedMaximum = Mathf.Max(observedMaximum, enemyView.MaxHealth);
-            }
-
-            if (bossView != null)
-            {
-                observedMaximum = Mathf.Max(observedMaximum, bossView.MaxHealth);
-            }
-
-            if (observedMaximum <= 0 || observedMaximum > Plugin.BossMaxHealth.Value)
-            {
-                RemoveView(enemyView);
-                RemoveView(bossView);
-                return;
-            }
-
-            bool bossStyle = observedMaximum > Plugin.BossHealthThreshold.Value;
-            bool enabled = bossStyle ? Plugin.ShowBossHealthBar.Value : Plugin.ShowEnemyHealthBar.Value;
-            if (!enabled)
-            {
-                RemoveView(enemyView);
-                RemoveView(bossView);
-                return;
-            }
-
-            HealthBarView view;
-            if (bossStyle)
-            {
-                RemoveView(enemyView);
-                view = bossView != null ? bossView : target.gameObject.AddComponent<BossHealthBar>();
-            }
-            else
-            {
-                RemoveView(bossView);
-                view = enemyView != null ? enemyView : target.gameObject.AddComponent<EnemyHealthBar>();
-            }
-
-            view.Initialize(target, observedMaximum);
-            if (damage > 0)
-            {
-                view.OnDamageTaken();
-            }
-            else
-            {
-                view.RefreshValues();
-            }
-        }
-
-        internal static void RefreshAllViews()
-        {
-            EnemyHealthBar[] enemyViews = UnityEngine.Object.FindObjectsByType<EnemyHealthBar>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            BossHealthBar[] bossViews = UnityEngine.Object.FindObjectsByType<BossHealthBar>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-
-            foreach (EnemyHealthBar view in enemyViews)
-            {
-                RefreshView(view);
-            }
-
-            foreach (BossHealthBar view in bossViews)
-            {
-                RefreshView(view);
-            }
-
-            BossHealthBarManager.RefreshLayout();
-        }
-
-        internal static void RemoveAllViews()
-        {
-            EnemyHealthBar[] enemyViews = UnityEngine.Object.FindObjectsByType<EnemyHealthBar>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            BossHealthBar[] bossViews = UnityEngine.Object.FindObjectsByType<BossHealthBar>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-
-            foreach (EnemyHealthBar view in enemyViews)
-            {
-                RemoveView(view);
-            }
-
-            foreach (BossHealthBar view in bossViews)
-            {
-                RemoveView(view);
-            }
-        }
-
-        private static void RefreshView(HealthBarView view)
-        {
-            if (view == null || view.Manager == null)
-            {
-                RemoveView(view);
-                return;
-            }
-
-            int maximum = Mathf.Max(view.MaxHealth, view.Manager.hp);
-            bool wantsBoss = maximum > Plugin.BossHealthThreshold.Value;
-            bool enabled = wantsBoss ? Plugin.ShowBossHealthBar.Value : Plugin.ShowEnemyHealthBar.Value;
-            if (!enabled || maximum > Plugin.BossMaxHealth.Value)
-            {
-                RemoveView(view);
-                return;
-            }
-
-            if (view.BossStyle != wantsBoss)
-            {
-                HealthManager manager = view.Manager;
-                bool wasVisible = view.IsDisplayed;
-                RemoveView(view);
-                HealthBarView replacement = wantsBoss
-                    ? (HealthBarView)manager.gameObject.AddComponent<BossHealthBar>()
-                    : manager.gameObject.AddComponent<EnemyHealthBar>();
-                replacement.Initialize(manager, maximum);
-                if (wasVisible)
-                {
-                    replacement.OnDamageTaken();
-                }
-                return;
-            }
-
-            view.RecreateHealthBar();
-        }
-
-        private static void RemoveView(HealthBarView view)
-        {
-            if (view == null)
-            {
-                return;
-            }
-
-            view.HideImmediately();
-            view.enabled = false;
-            UnityEngine.Object.Destroy(view);
-        }
-    }
-
     public abstract class HealthBarView : MonoBehaviour
     {
         private HealthManager healthManager;
         private int maximumHealth;
-        private int lastHealth;
-        private float hideAt;
+        private LanguageCode displayedLanguage;
+        private int nameRetries;
+        private float nextNameCheck;
         private float worldOffsetY = 1.5f;
-        private bool activated;
-
+        private Color numberColor;
+        private int formattedMax;
+        private string maxSuffix;
+        private bool retired;
         private GameObject uiRoot;
+        internal bool HasUi => !retired && uiRoot != null && fillImage != null;
         private RectTransform panelRect;
         private Image backgroundImage;
         private Image fillImage;
@@ -183,7 +41,6 @@ namespace HealthbarPlugin
 
             healthManager = manager;
             maximumHealth = Mathf.Max(maximumHealth, observedMaximum);
-            lastHealth = manager.hp;
             if (!IsBossStyle)
             {
                 CacheWorldOffset();
@@ -201,17 +58,14 @@ namespace HealthbarPlugin
 
         public void OnDamageTaken()
         {
-            EnsureInitialized();
-            if (healthManager == null || healthManager.hp <= 0)
+            if (healthManager == null || healthManager.hp <= 0 || healthManager.isDead || retired)
             {
                 HideImmediately();
                 return;
             }
-
-            activated = true;
-            SetVisible(true);
-            hideAt = Time.unscaledTime + Plugin.HealthBarHideDelay.Value;
+            EnsureUi();
             RefreshValues();
+            Show(healthManager.transform.position);
         }
 
         public void RecreateHealthBar()
@@ -240,10 +94,15 @@ namespace HealthbarPlugin
             fillImage.fillAmount = ratio;
             if (healthText != null)
             {
-                healthText.text = $"{Mathf.Max(0, current)}/{maximumHealth}";
-                healthText.color = !IsBossStyle && Plugin.HealthBarNumbersAutoWhiteOnLowHealth.Value && ratio < 0.49f
+                if (formattedMax != maximumHealth || maxSuffix == null)
+                {
+                    formattedMax = maximumHealth;
+                    maxSuffix = "/" + maximumHealth;
+                }
+                healthText.text = Mathf.Max(0, current).ToString() + maxSuffix;
+                healthText.color = Plugin.HealthBarNumbersAutoWhiteOnLowHealth.Value && ratio < 0.49f
                     ? Color.white
-                    : ParseColor(IsBossStyle ? Plugin.BossHealthBarNumbersColor.Value : Plugin.HealthBarNumbersColor.Value, Color.white);
+                    : numberColor;
             }
 
             if (current <= 0)
@@ -273,72 +132,39 @@ namespace HealthbarPlugin
             panelRect.anchoredPosition = new Vector2(0f, direction * (42f + visibleIndex * spacing));
         }
 
-        private void Start()
+        internal void Show(Vector3 position)
         {
-            EnsureInitialized();
-            if (uiRoot != null && !activated)
+            if (retired || uiRoot == null) return;
+            if (!IsBossStyle)
+                uiRoot.transform.position = position + Vector3.up * worldOffsetY;
+            else if (nameText != null)
             {
-                uiRoot.SetActive(false);
+                if (displayedLanguage != GameLanguage.CurrentLanguage()) RefreshName(true);
+                else if (nameRetries > 0 && Time.unscaledTime >= nextNameCheck) RefreshName(false);
             }
+            SetVisible(true);
         }
 
-        private void Update()
+        internal void Retire()
         {
-            if (healthManager == null)
-            {
-                return;
-            }
-
-            int current = healthManager.hp;
-            if (current != lastHealth)
-            {
-                lastHealth = current;
-                RefreshValues();
-            }
-
-            if (IsDisplayed && Time.unscaledTime >= hideAt)
-            {
-                SetVisible(false);
-            }
-        }
-
-        private void LateUpdate()
-        {
-            if (!IsBossStyle && IsDisplayed && uiRoot != null && healthManager != null)
-            {
-                uiRoot.transform.position = healthManager.transform.position + Vector3.up * worldOffsetY;
-                uiRoot.transform.rotation = Quaternion.identity;
-            }
-        }
-
-        private void OnDestroy()
-        {
-            if (IsBossStyle)
-            {
-                BossHealthBarManager.Unregister(this as BossHealthBar);
-            }
+            if (retired) return;
+            retired = true;
             DestroyUi();
+            enabled = false;
+            Destroy(this);
         }
 
-        private void EnsureInitialized()
+        // The independent Canvas does not follow SetActive on the enemy.
+        private void OnDisable()
         {
-            if (healthManager == null)
-            {
-                healthManager = GetComponent<HealthManager>();
-            }
-
-            if (healthManager != null)
-            {
-                maximumHealth = Mathf.Max(maximumHealth, healthManager.hp);
-                lastHealth = healthManager.hp;
-            }
-
-            EnsureUi();
+            if (!retired) DestroyUi();
         }
+
+        private void OnDestroy() => DestroyUi();
 
         private void EnsureUi()
         {
-            if (uiRoot != null || healthManager == null)
+            if (retired || uiRoot != null || healthManager == null)
             {
                 return;
             }
@@ -346,14 +172,13 @@ namespace HealthbarPlugin
             if (IsBossStyle)
             {
                 CreateBossUi();
-                BossHealthBarManager.Register(this as BossHealthBar);
             }
             else
             {
                 CreateEnemyUi();
             }
 
-            SetVisible(false);
+            uiRoot.SetActive(false);
         }
 
         private void CreateEnemyUi()
@@ -425,6 +250,8 @@ namespace HealthbarPlugin
             float bottom = boss ? Plugin.BossHealthBarFillMarginBottom.Value : Plugin.HealthBarFillMarginBottom.Value;
             float left = boss ? Plugin.BossHealthBarFillMarginLeft.Value : 0f;
             float right = boss ? Plugin.BossHealthBarFillMarginRight.Value : 0f;
+            FitMargins(ref left, ref right, panelRect.sizeDelta.x);
+            FitMargins(ref top, ref bottom, panelRect.sizeDelta.y);
             Stretch(fillRect, left, right, top, bottom);
 
             fillImage = fill.GetComponent<Image>();
@@ -460,6 +287,7 @@ namespace HealthbarPlugin
             }
             rect.anchoredPosition = new Vector2(0f, y);
 
+            numberColor = ParseColor(boss ? Plugin.BossHealthBarNumbersColor.Value : Plugin.HealthBarNumbersColor.Value, Color.white);
             healthText = textObject.GetComponent<Text>();
             healthText.font = DamageTextManager.SharedFont;
             healthText.fontSize = boss ? 24 : Plugin.HealthBarNumbersFontSize.Value;
@@ -476,7 +304,8 @@ namespace HealthbarPlugin
             rect.SetParent(panelRect, false);
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
             rect.sizeDelta = new Vector2(panelRect.sizeDelta.x, 50f);
-            rect.anchoredPosition = new Vector2(0f, panelRect.sizeDelta.y * 0.5f + 28f);
+            float direction = Plugin.BossHealthBarBottomPosition.Value ? 1f : -1f;
+            rect.anchoredPosition = new Vector2(0f, direction * (panelRect.sizeDelta.y * 0.5f + 28f));
 
             nameText = textObject.GetComponent<Text>();
             nameText.font = DamageTextManager.SharedFont;
@@ -484,38 +313,21 @@ namespace HealthbarPlugin
             nameText.alignment = TextAnchor.MiddleCenter;
             nameText.color = ParseColor(Plugin.BossHealthBarNameColor.Value, Color.white);
             nameText.raycastTarget = false;
-            nameText.text = ResolveDisplayName();
+            nameText.supportRichText = false;
+            nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            nameText.verticalOverflow = VerticalWrapMode.Overflow;
+            RefreshName(true);
         }
 
-        private string ResolveDisplayName()
+        private void RefreshName(bool reset)
         {
-            try
-            {
-                EnemyDeathEffects effects = GetComponent<EnemyDeathEffects>();
-                if (effects == null)
-                {
-                    effects = GetComponentInChildren<EnemyDeathEffects>();
-                }
-                if (effects == null)
-                {
-                    effects = GetComponentInParent<EnemyDeathEffects>();
-                }
-
-                FieldInfo field = effects != null ? AccessTools.Field(effects.GetType(), "journalRecord") : null;
-                object record = field?.GetValue(effects);
-                PropertyInfo displayName = record?.GetType().GetProperty("DisplayName", BindingFlags.Instance | BindingFlags.Public);
-                string localized = displayName?.GetValue(record, null)?.ToString();
-                if (!string.IsNullOrWhiteSpace(localized))
-                {
-                    return localized;
-                }
-            }
-            catch (Exception exception)
-            {
-                Plugin.logger?.LogDebug($"无法读取敌人本地化名称: {exception.Message}");
-            }
-
-            return gameObject.name.Replace("(Clone)", string.Empty).Replace('_', ' ').Trim();
+            displayedLanguage = GameLanguage.CurrentLanguage();
+            if (reset) nameRetries = 2;
+            else --nameRetries;
+            nameText.text = BossNames.Resolve(healthManager, out bool pending);
+            if (!pending) nameRetries = 0;
+            else if (nameRetries > 0) nextNameCheck = Time.unscaledTime + (nameRetries == 2 ? 0.15f : 0.45f);
+            else BossNames.ReportMissing(healthManager);
         }
 
         private void CacheWorldOffset()
@@ -539,16 +351,19 @@ namespace HealthbarPlugin
                 return;
             }
 
-            bool changed = uiRoot.activeSelf != visible;
+            if (uiRoot.activeSelf == visible) return;
             uiRoot.SetActive(visible);
-            if (changed && IsBossStyle)
+            if (this is BossHealthBar boss)
             {
-                BossHealthBarManager.RefreshLayout();
+                if (visible) BossHealthBarManager.Register(boss);
+                else BossHealthBarManager.Unregister(boss);
             }
         }
 
         private void DestroyUi()
         {
+            if (uiRoot != null && uiRoot.activeSelf) uiRoot.SetActive(false);
+            if (this is BossHealthBar boss) BossHealthBarManager.Unregister(boss);
             if (uiRoot != null)
             {
                 Destroy(uiRoot);
@@ -562,6 +377,15 @@ namespace HealthbarPlugin
             nameText = null;
         }
 
+        private static void FitMargins(ref float first, ref float second, float extent)
+        {
+            float total = first + second;
+            if (total <= extent - 1f) return;
+            float scale = (extent - 1f) / total;
+            first *= scale;
+            second *= scale;
+        }
+
         private static void Stretch(RectTransform rect, float left, float right, float top, float bottom)
         {
             rect.anchorMin = Vector2.zero;
@@ -573,7 +397,7 @@ namespace HealthbarPlugin
         internal static Color ParseColor(string value, Color fallback)
         {
             Color parsed;
-            return ColorUtility.TryParseHtmlString(value, out parsed) ? parsed : fallback;
+            return !string.IsNullOrEmpty(value) && ColorUtility.TryParseHtmlString(value, out parsed) ? parsed : fallback;
         }
     }
 

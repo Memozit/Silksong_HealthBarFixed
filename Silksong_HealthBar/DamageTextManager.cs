@@ -16,10 +16,17 @@ namespace HealthbarPlugin
             internal Vector3 StartPosition;
             internal float StartedAt;
             internal float Duration;
-            internal bool Active;
+            internal float Alpha;
         }
 
-        private readonly List<Slot> slots = new List<Slot>(MaximumActiveTexts);
+        // Recycle nodes as well as their canvases. List order disambiguates
+        // simultaneous hits, including bursts larger than the pool.
+        private readonly LinkedList<Slot> active = new LinkedList<Slot>();
+        private readonly Stack<LinkedListNode<Slot>> available = new Stack<LinkedListNode<Slot>>(MaximumActiveTexts);
+        private string colorSetting;
+        private Color color;
+        private int lastFrame = -1, burst;
+        private Vector3 lastPosition;
 
         public static DamageTextManager Instance { get; private set; }
         public static Font SharedFont { get; private set; }
@@ -38,63 +45,77 @@ namespace HealthbarPlugin
 
         public void ShowDamageText(Vector3 worldPosition, int damage)
         {
-            if (damage <= 0 || !Plugin.ShowDamageText.Value)
+            if (!Plugin.Ready || damage <= 0 || !Plugin.ShowDamageText.Value)
             {
                 return;
             }
 
             Slot slot = AcquireSlot();
-            slot.StartPosition = worldPosition + Vector3.up;
+            int frame = Time.frameCount;
+            burst = lastFrame == frame && (worldPosition - lastPosition).sqrMagnitude < 0.25f ? burst + 1 : 0;
+            lastPosition = worldPosition;
+            lastFrame = frame;
+            float offset = burst == 0 ? 0f : (burst % 2 == 1 ? 1f : -1f) * (1 + (burst - 1) / 2 % 3);
+            slot.StartPosition = worldPosition + Vector3.up + Vector3.right * (offset * Plugin.DamageTextFontSize.Value * 0.85f / 55f);
             slot.StartedAt = Time.unscaledTime;
             slot.Duration = Plugin.DamageTextDuration.Value;
-            slot.Active = true;
             slot.Label.text = Plugin.DamageTextUseSign.Value ? "-" + damage : damage.ToString();
             slot.Label.fontSize = Plugin.DamageTextFontSize.Value;
-            slot.Label.color = HealthBarView.ParseColor(Plugin.DamageTextColor.Value, new Color(0.86f, 0.08f, 0.24f, 1f));
+            if (colorSetting == null || colorSetting != Plugin.DamageTextColor.Value)
+            {
+                colorSetting = Plugin.DamageTextColor.Value;
+                color = HealthBarView.ParseColor(colorSetting, new Color(0.86f, 0.08f, 0.24f, 1f));
+            }
+            slot.Alpha = color.a;
+            slot.Label.color = color;
             slot.Root.transform.position = slot.StartPosition;
-            slot.Root.SetActive(true);
+            if (!slot.Root.activeSelf) slot.Root.SetActive(true);
         }
 
         public void ClearAllDamageTexts()
         {
-            foreach (Slot slot in slots)
-            {
-                slot.Active = false;
-                if (slot.Root != null)
-                {
-                    slot.Root.SetActive(false);
-                }
-            }
+            while (active.First != null) Recycle(active.First);
+            lastFrame = -1;
         }
 
         private void Update()
         {
-            float now = Time.unscaledTime;
-            foreach (Slot slot in slots)
+            if (active.Count > 0) Tick(Time.unscaledTime);
+        }
+
+        internal void Tick(float now)
+        {
+            if (!Plugin.ShowDamageText.Value)
             {
-                if (!slot.Active)
+                ClearAllDamageTexts();
+                return;
+            }
+            for (var node = active.First; node != null;)
+            {
+                var next = node.Next;
+                var slot = node.Value;
+                float progress = Mathf.Clamp01((now - slot.StartedAt) / slot.Duration);
+                if (progress >= 1f || slot.Root == null || slot.Label == null)
                 {
-                    continue;
+                    Recycle(node);
                 }
-
-                float progress = Mathf.Clamp01((now - slot.StartedAt) / Mathf.Max(0.01f, slot.Duration));
-                slot.Root.transform.position = slot.StartPosition + Vector3.up * (RiseDistance * progress);
-                Color color = slot.Label.color;
-                color.a = 1f - progress;
-                slot.Label.color = color;
-
-                if (progress >= 1f)
+                else
                 {
-                    slot.Active = false;
-                    slot.Root.SetActive(false);
+                    slot.Root.transform.position = slot.StartPosition + Vector3.up * (RiseDistance * progress);
+                    Color tint = slot.Label.color;
+                    tint.a = slot.Alpha * (1f - progress);
+                    slot.Label.color = tint;
                 }
+                node = next;
             }
         }
+
+        private void OnDisable() => ClearAllDamageTexts();
 
         private void OnDestroy()
         {
             ClearAllDamageTexts();
-            slots.Clear();
+            available.Clear();
             if (Instance == this)
             {
                 Instance = null;
@@ -102,32 +123,30 @@ namespace HealthbarPlugin
             }
         }
 
+        private void Recycle(LinkedListNode<Slot> node)
+        {
+            active.Remove(node);
+            if (node.Value.Root != null) node.Value.Root.SetActive(false);
+            available.Push(node);
+        }
+
         private Slot AcquireSlot()
         {
-            foreach (Slot slot in slots)
+            LinkedListNode<Slot> node;
+            if (available.Count > 0) node = available.Pop();
+            else if (active.Count < MaximumActiveTexts) node = new LinkedListNode<Slot>(CreateSlot(active.Count));
+            else
             {
-                if (!slot.Active)
-                {
-                    return slot;
-                }
+                node = active.First;
+                active.RemoveFirst();
             }
-
-            if (slots.Count < MaximumActiveTexts)
+            if (node.Value.Root == null || node.Value.Label == null)
             {
-                Slot created = CreateSlot(slots.Count);
-                slots.Add(created);
-                return created;
+                if (node.Value.Root != null) Destroy(node.Value.Root);
+                node.Value = CreateSlot(active.Count + available.Count);
             }
-
-            Slot oldest = slots[0];
-            for (int index = 1; index < slots.Count; index++)
-            {
-                if (slots[index].StartedAt < oldest.StartedAt)
-                {
-                    oldest = slots[index];
-                }
-            }
-            return oldest;
+            active.AddLast(node);
+            return node.Value;
         }
 
         private Slot CreateSlot(int index)

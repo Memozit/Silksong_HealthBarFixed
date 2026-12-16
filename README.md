@@ -6,6 +6,22 @@
 
 English: Displays enemy and boss health bars plus damage numbers caused by the player. Press `Home` to open the in-game configuration panel.
 
+[下载 / Download](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/releases/latest) · [2.1.3 双语更新说明 / Release notes](docs/2.1.3.md) · [反馈 / Report a bug](https://github.com/XiaoHaiiOvO/Silksong_HealthBar/issues/new?template=bug_report.md)
+
+首次安装请先装 BepInEx 5，将文件名以 `Manual.zip` 结尾的压缩包解压到游戏根目录。升级时退出游戏，只替换原来的 DLL，即可保留自定义贴图和配置。
+
+Install BepInEx 5, then extract the archive ending in `Manual.zip` into the game folder. To upgrade, close the game and replace the existing DLL. This preserves custom textures and settings.
+
+## 2.1.3 升级说明
+
+修复《悲恸之海》和本篇部分 BOSS 显示内部英文对象名的问题。优先使用图鉴，再按对象名和场景匹配游戏当前语言的翻译。简中和繁中使用各自的游戏文本。若条目缺失，会短暂重试，中文环境先显示“强敌”或“強敵”。仍无法匹配时，在 `BepInEx/LogOutput.log` 搜索 `[BossName]` 可找到场景与内部名，方便反馈。
+
+沿用 2.1.2 的血条生命周期、飘字、贴图和全部 44 项配置。
+
+从 2.1.0、2.1.1 或 2.1.2 升级时，退出游戏，在原安装目录替换同名 DLL，确保 plugins 内只保留一份。保留现有配置和个性化 PNG。默认按 `Home`，点击保存或关闭面板即可应用修改。旧的自定义颜色优先于默认值。
+
+普通攻击、带玩家标识的额外伤害和持续伤害可以激活血条。无归属的额外扣血只同步已显示的生命值。角色死亡、回收、重置或切换活动场景时立即隐藏旧血条。致死一击的飘字按独立时长结束。普通和 BOSS 血条沿用 2.1.1 的隐藏延时，默认 1.5 秒。存在玩家坐标时，普通血条、BOSS 血条和新飘字的距离上限分别为 50、20 和 35 个游戏单位。BOSS 样式按记录到的最大血量判定。
+
 ## 功能
 
 - 普通敌人采用跟随目标的世界空间血条，BOSS 采用屏幕固定血条；多个 BOSS 自动排列。
@@ -20,7 +36,7 @@ English: Displays enemy and boss health bars plus damage numbers caused by the p
 ## 安装
 
 1. 安装维护中的 [BepInExPack for Silksong](https://thunderstore.io/c/hollow-knight-silksong/p/silksong_modding/BepInExPack_Silksong/)（BepInEx 5）。
-2. 将 `Silksong_HealthBar.dll` 放入 `BepInEx/plugins/HealthBar/`。
+2. 将 `Silksong_HealthBar.dll` 放入 `BepInEx/plugins/Silksong_HealthBar/`。
 3. 可选：在 DLL 同目录创建 `Texture/`，放入：
    - `HpBar.png`：普通敌人血条填充；
    - `BG_Enemy.png`：普通敌人血条背景；
@@ -34,7 +50,7 @@ English: Displays enemy and boss health bars plus damage numbers caused by the p
 Hollow Knight Silksong/
 └─ BepInEx/
    └─ plugins/
-      └─ HealthBar/
+      └─ Silksong_HealthBar/
          ├─ Silksong_HealthBar.dll
          └─ Texture/
             ├─ HpBar.png
@@ -65,13 +81,15 @@ dotnet build .\Silksong_HealthBar.sln -c Release `
 
 输出位于 `Silksong_HealthBar/bin/Release/netstandard2.1/Silksong_HealthBar.dll`。
 
+在仓库根目录用 PowerShell 7 运行 `pwsh -File ./scripts/verify-repository.ps1` 可执行无需游戏的回归检查。编译成功后运行 `pwsh -File ./scripts/package.ps1`，手动安装包和 Thunderstore 格式的压缩包会生成到 `artifacts/2.1.3/`。再次打包时请用 `-Destination` 指定新的输出目录。游戏内测试步骤见 [tests/README.md](tests/README.md)。
+
 ## 当前版本兼容性
 
-`v2.1.1` 已按最新参考源码重新核对并针对实际游戏程序集成功编译。启动时还会检查以下 API，缺失时会记录明确错误并停止补丁，避免静默异常：
+`v2.1.3` 在 Windows 游戏 1.1.33404 与 BepInEx 5.4.23.4 上编译并测试。启动前检查基础 API，补丁安装失败时清理已挂接的回调。主要依赖如下。
 
 - `HealthManager.TakeDamage(HitInstance)`
 - `HealthManager.SendDamageTo`
-- `HealthManager.hp`
+- `HealthManager.hp`、`isDead`、两种 `ApplyExtraDamage` 重载和死亡、禁用及重置回调
 - `HitInstance.IsHeroDamage`
 
 实际游戏版本更新后，请先重新执行构建，再按 [CONTRIBUTING.md](CONTRIBUTING.md) 的清单进行实机回归。
