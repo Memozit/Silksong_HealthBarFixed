@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using HarmonyLib;
 using Hit = HealthbarPlugin.HealthBarCoordinator.Hit;
 
@@ -9,12 +7,12 @@ namespace HealthbarPlugin
     [HarmonyPatch(typeof(HealthManager), "TakeDamage", typeof(HitInstance))]
     internal static class DamagePatch
     {
-        private static void Prefix(HealthManager __instance, HitInstance __0, out Hit __state)
+        private static void Prefix(HealthManager __instance, HitInstance hitInstance, out Hit __state)
         {
             __state = default;
             if (!Plugin.Ready || __instance == null || __instance.isDead) return;
             var shared = __instance.SendDamageTo;
-            __state = HealthBarCoordinator.Begin(shared != null ? shared : __instance, __0.IsHeroDamage);
+            __state = HealthBarCoordinator.Begin(shared != null ? shared : __instance, hitInstance.IsHeroDamage);
         }
 
         private static void Postfix(Hit __state) => HealthBarCoordinator.Finish(__state);
@@ -25,8 +23,8 @@ namespace HealthbarPlugin
     [HarmonyPatch(typeof(HealthManager), "ApplyExtraDamage", typeof(HitInstance))]
     internal static class ExtraDamagePatch
     {
-        private static void Prefix(HealthManager __instance, HitInstance __0, out Hit __state) =>
-            __state = HealthBarCoordinator.Begin(__instance, __0.IsHeroDamage);
+        private static void Prefix(HealthManager __instance, HitInstance hitInstance, out Hit __state) =>
+            __state = HealthBarCoordinator.Begin(__instance, hitInstance.IsHeroDamage);
 
         private static void Postfix(Hit __state) => HealthBarCoordinator.Finish(__state);
     }
@@ -40,20 +38,57 @@ namespace HealthbarPlugin
         private static void Postfix(Hit __state) => HealthBarCoordinator.Finish(__state);
     }
 
-    [HarmonyPatch]
-    internal static class LifetimePatch
+    [HarmonyPatch(typeof(HealthManager), "OnDisable", new Type[0])]
+    internal static class OnDisablePatch
     {
-        private static IEnumerable<MethodBase> TargetMethods()
+        private static void Postfix(HealthManager __instance)
         {
-            foreach (string name in new[] { "OnDisable", "SendDeathEvent", "SetDead", "RefillHP", "HealToMax" })
-                yield return AccessTools.Method(typeof(HealthManager), name, Type.EmptyTypes);
-            yield return AccessTools.Method(typeof(HealthManager), "SetIsDead", new[] { typeof(bool) });
+            if (Plugin.Ready) HealthBarCoordinator.End(__instance);
         }
+    }
 
-        private static void Postfix(HealthManager __instance, MethodBase __originalMethod)
+    [HarmonyPatch(typeof(HealthManager), "SendDeathEvent", new Type[0])]
+    internal static class SendDeathEventPatch
+    {
+        private static void Postfix(HealthManager __instance)
         {
-            if (!Plugin.Ready || (__originalMethod.Name == "SetIsDead" && !__instance.isDead)) return;
-            HealthBarCoordinator.End(__instance);
+            if (Plugin.Ready) HealthBarCoordinator.End(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(HealthManager), "SetDead", new Type[0])]
+    internal static class SetDeadPatch
+    {
+        private static void Postfix(HealthManager __instance)
+        {
+            if (Plugin.Ready) HealthBarCoordinator.End(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(HealthManager), "RefillHP", new Type[0])]
+    internal static class RefillHpPatch
+    {
+        private static void Postfix(HealthManager __instance)
+        {
+            if (Plugin.Ready) HealthBarCoordinator.End(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(HealthManager), "HealToMax", new Type[0])]
+    internal static class HealToMaxPatch
+    {
+        private static void Postfix(HealthManager __instance)
+        {
+            if (Plugin.Ready) HealthBarCoordinator.End(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(HealthManager), "SetIsDead", typeof(bool))]
+    internal static class SetIsDeadPatch
+    {
+        private static void Postfix(HealthManager __instance)
+        {
+            if (Plugin.Ready && __instance.isDead) HealthBarCoordinator.End(__instance);
         }
     }
 }
